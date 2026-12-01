@@ -53,13 +53,16 @@ abstract class OperationalRecordRequest extends FormRequest
         return true; // updates are authorised by the policy in the controller
     }
 
+    /**
+     * A record's responsible officer is whoever signed in to create it; it is
+     * never chosen on the form, and edits by others keep the original officer.
+     */
     protected function prepareForValidation(): void
     {
-        $resolved = app(ResolvedRoleCentre::class);
-
-        // Ordinary users cannot attribute records to someone else.
-        if (! $resolved->can('records.enter-on-behalf') || ! $this->filled('responsible_staff_id')) {
+        if ($this->isCreating()) {
             $this->merge(['responsible_staff_id' => $this->user()->id]);
+        } else {
+            $this->request->remove('responsible_staff_id');
         }
     }
 
@@ -67,10 +70,10 @@ abstract class OperationalRecordRequest extends FormRequest
     {
         $base = [
             'intent' => ['required', Rule::in(['draft', 'submit'])],
-            'responsible_staff_id' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
         ];
 
         if ($this->isCreating()) {
+            $base['responsible_staff_id'] = ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)];
             $base['campus_id'] = ['required', 'integer', Rule::exists('campuses', 'id')->where('is_active', true)];
             $base['reporting_date'] = ['required', 'date', 'before_or_equal:'.$this->latestReportingDate()];
         }

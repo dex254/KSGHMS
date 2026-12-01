@@ -15,6 +15,7 @@
                 </tr>
                 <tr>
                     <td style="padding:32px 32px 8px;">
+                        @include('emails._logo')
                         <p style="margin:0;font-size:12px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#176b45;">{{ config('ksg.system_short_name') }}</p>
                         <p style="margin:8px 0 0;font-size:20px;font-weight:700;color:#7f622c;">{{ config('ksg.institution') }}</p>
                     </td>
@@ -39,6 +40,7 @@
                 <tr>
                     <td style="padding:16px 32px;border-top:1px solid #f0efed;font-size:12px;color:#737373;">
                         &copy; {{ now()->year }} {{ config('ksg.institution') }} &middot; {{ config('ksg.system_name') }}
+                        <br>{{ config('ksg.powered_by') }}
                     </td>
                 </tr>
             </table>

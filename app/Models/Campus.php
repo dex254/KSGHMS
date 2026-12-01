@@ -41,6 +41,11 @@ class Campus extends Model
         return $this->belongsTo(User::class, 'housekeeper_id');
     }
 
+    public function hostels(): HasMany
+    {
+        return $this->hasMany(Hostel::class)->orderBy('name');
+    }
+
     public function reportingRequirements(): HasMany
     {
         return $this->hasMany(CampusReportingRequirement::class);

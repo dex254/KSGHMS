@@ -150,7 +150,7 @@ class ReportScheduleRunner
     {
         $record = new GeneratedReport;
         try {
-            $report = $this->builder->build($type, $period, $campuses, $by, $schedule->modules ?: null);
+            $report = $this->builder->build($type, $period, $campuses, $by, $schedule->modules ?: null, compareWith: $this->periods->shift($period, -1));
             $contents = match ($format) {
                 'pdf' => $this->exporter->pdf($report),
                 'csv' => $this->exporter->csv($report),

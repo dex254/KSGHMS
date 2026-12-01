@@ -7,12 +7,14 @@ use App\Models\ConferenceRecord;
 use App\Models\CorrectionRequest;
 use App\Models\HospitalityRecord;
 use App\Models\HousekeepingDailyRecord;
+use App\Models\PricingConfiguration;
 use App\Models\User;
 use App\Policies\CateringRecordPolicy;
 use App\Policies\ConferenceRecordPolicy;
 use App\Policies\CorrectionRequestPolicy;
 use App\Policies\HospitalityRecordPolicy;
 use App\Policies\HousekeepingRecordPolicy;
+use App\Policies\PricingConfigurationPolicy;
 use App\Services\Auth\ResolvedRoleCentre;
 use App\Services\Auth\RoleCentreResolver;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -35,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
             'housekeeping' => HousekeepingDailyRecord::class,
             'hospitality' => HospitalityRecord::class,
             'conference' => ConferenceRecord::class,
+            'pricing' => PricingConfiguration::class,
         ]);
 
         Gate::policy(CateringDailyRecord::class, CateringRecordPolicy::class);
@@ -42,6 +45,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(HospitalityRecord::class, HospitalityRecordPolicy::class);
         Gate::policy(ConferenceRecord::class, ConferenceRecordPolicy::class);
         Gate::policy(CorrectionRequest::class, CorrectionRequestPolicy::class);
+        Gate::policy(PricingConfiguration::class, PricingConfigurationPolicy::class);
 
         // Permission keys (e.g. "catering.enter") are checked against the
         // user's resolved Role Centre, so @can('catering.enter') and

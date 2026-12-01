@@ -26,6 +26,7 @@ class CateringController extends OperationalRecordController
         return [
             'categories' => OperationalCategory::for(OperationalModule::Catering)->get(),
             'breakdown' => $record->exists ? $record->participantCounts()->pluck('participants', 'category_id') : collect(),
+            'meals' => $record->exists ? $record->mealCounts()->get()->keyBy('meal') : collect(),
         ];
     }
 
@@ -36,10 +37,15 @@ class CateringController extends OperationalRecordController
         foreach ($request->participantBreakdown() as $categoryId => $participants) {
             $record->participantCounts()->create(['category_id' => $categoryId, 'participants' => $participants]);
         }
+
+        $record->mealCounts()->delete();
+        foreach ($request->mealServings() as $meal => $servings) {
+            $record->mealCounts()->create(['meal' => $meal] + $servings);
+        }
     }
 
     protected function showRelations(): array
     {
-        return ['participantCounts.category'];
+        return ['participantCounts.category', 'mealCounts'];
     }
 }

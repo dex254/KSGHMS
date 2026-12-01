@@ -41,6 +41,48 @@
                 </table>
             </div>
         </x-form-section>
+        @if ($campus->exists)
+            <x-form-section title="Hostels" description="Housekeepers add a hostel the first time they report on it. Only administrators can rename hostels or change their room categories, which set the rates their rooms are charged at.">
+                @if ($campus->hostels->isEmpty())
+                    <p class="text-sm text-neutral-500">No hostels have been recorded for {{ $campus->name }} yet.</p>
+                @else
+                    <div class="ksg-table-wrap">
+                        <table class="ksg-table">
+                            <thead><tr><th>Hostel name</th><th>Room categories</th></tr></thead>
+                            <tbody>
+                            @foreach ($campus->hostels as $hostel)
+                                @php
+                                    $chosen = collect(old("hostels.{$hostel->id}.categories", $hostel->categories->pluck('id')->all()))->map(fn ($id) => (int) $id);
+                                    $nameError = $errors->first("hostels.{$hostel->id}.name");
+                                    $categoryError = $errors->first("hostels.{$hostel->id}.categories");
+                                @endphp
+                                <tr>
+                                    <td class="align-top">
+                                        <label class="sr-only" for="hostel_{{ $hostel->id }}">Name of hostel {{ $loop->iteration }}</label>
+                                        <input id="hostel_{{ $hostel->id }}" name="hostels[{{ $hostel->id }}][name]" value="{{ old("hostels.{$hostel->id}.name", $hostel->name) }}" maxlength="120"
+                                               class="ksg-input w-64 py-2" @if ($nameError) aria-invalid="true" @endif>
+                                        @if ($nameError)<p class="mt-1 text-xs text-red-700">{{ $nameError }}</p>@endif
+                                    </td>
+                                    <td>
+                                        <fieldset class="flex flex-wrap gap-x-4 gap-y-1">
+                                            <legend class="sr-only">Room categories of {{ $hostel->name }}</legend>
+                                            @foreach ($roomCategories as $categoryId => $categoryName)
+                                                <label class="flex items-center gap-1.5 text-sm">
+                                                    <input type="checkbox" name="hostels[{{ $hostel->id }}][categories][]" value="{{ $categoryId }}" @checked($chosen->contains($categoryId)) class="rounded border-neutral-300 text-ksg-green">
+                                                    {{ $categoryName }}
+                                                </label>
+                                            @endforeach
+                                        </fieldset>
+                                        @if ($categoryError)<p class="mt-1 text-xs text-red-700">{{ $categoryError }}</p>@endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </x-form-section>
+        @endif
         <div class="flex gap-2"><button class="ksg-btn-primary">Save campus</button><a href="{{ $campus->exists ? route('campuses.show', $campus) : route('admin.campuses.index') }}" class="ksg-btn-secondary">Cancel</a></div>
     </form>
 

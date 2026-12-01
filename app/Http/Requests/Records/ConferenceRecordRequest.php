@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Records;
 
+use App\Enums\ConferencePackage;
 use App\Enums\ConferenceStatus;
 use App\Enums\OperationalModule;
 use Illuminate\Support\Carbon;
@@ -25,6 +26,7 @@ class ConferenceRecordRequest extends OperationalRecordRequest
             'organiser' => [$required, 'string', 'max:255'],
             'organising_department' => ['nullable', 'string', 'max:255'],
             'category_id' => ['nullable', 'integer', Rule::exists('operational_categories', 'id')->where('module', 'conference')],
+            'conference_package' => ['required', Rule::enum(ConferencePackage::class)],
             'description' => ['nullable', 'string', 'max:5000'],
             'start_date' => [$required, 'date'],
             'end_date' => [$required, 'date', 'after_or_equal:start_date'],
@@ -59,6 +61,7 @@ class ConferenceRecordRequest extends OperationalRecordRequest
             'accommodation_required' => $this->boolean('accommodation_required'),
             'catering_required' => $this->boolean('catering_required'),
             'conference_status' => $this->input('conference_status', ConferenceStatus::Planned->value),
+            'conference_package' => $this->input('conference_package', ConferencePackage::FullDay->value),
         ]);
     }
 

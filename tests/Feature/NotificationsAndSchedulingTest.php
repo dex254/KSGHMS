@@ -14,12 +14,14 @@ use App\Models\ReportSchedule;
 use App\Models\Role;
 use App\Models\RoleCentre;
 use App\Models\Setting;
+use App\Notifications\SystemNotification;
 use App\Services\Notifier;
 use App\Services\Reporting\ReportScheduleRunner;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -84,6 +86,12 @@ class NotificationsAndSchedulingTest extends TestCase
         Mail::assertSent(ScheduledReportMail::class, fn ($mail) => $mail->hasTo($head->email) && $mail->reports->count() === 14);
         $this->assertSame(1, $head->notifications()->where('type', 'report_delivered')->count());
 
+        $reports = GeneratedReport::where('batch', $batch)->get();
+        $html = (new ScheduledReportMail($schedule->name, 'Yesterday', $head->name, $reports))->render();
+        $this->assertStringContainsString(route('scheduler.download', $reports->first()), $html);
+        $this->assertStringContainsString(route('scheduler.batch', $batch), $html);
+        $this->assertStringContainsString('Powered by Dex Labs Solutions', $html);
+
         $this->actingAs($head)->get(route('scheduler.batch', $batch))->assertOk()->assertSee('Delivery status');
         $this->actingAs($head)->get(route('scheduler.download', GeneratedReport::where('batch', $batch)->first()))->assertOk();
     }
@@ -131,6 +139,33 @@ class NotificationsAndSchedulingTest extends TestCase
         $this->assertSame(1, $msaStaff->notifications()->where('type', 'daily_reminder')->count());
     }
 
+    public function test_missing_submission_emails_campus_staff_with_links_to_submit_for_review(): void
+    {
+        Notification::fake();
+        // Campus requirements start on the day they are seeded: check that day from the next morning.
+        $missedDay = today()->toDateString();
+        $this->travelTo(today()->addDay()->setTime(9, 0));
+        $lkStaff = $this->staffMember('campus-housekeeper', $this->campus('LK'));
+        $msaStaff = $this->staffMember('campus-housekeeper', $this->campus('MSA'));
+        CateringDailyRecord::factory()->create(['campus_id' => $this->campus('MSA')->id, 'reporting_date' => $missedDay]);
+
+        $this->artisan('ksg:missing-submissions')->assertSuccessful();
+
+        $submitUrl = route('catering.create', ['campus_id' => $this->campus('LK')->id, 'date' => $missedDay]);
+        Notification::assertSentTo($lkStaff, SystemNotification::class, function (SystemNotification $notification) use ($lkStaff, $submitUrl) {
+            $html = (string) $notification->toMail($lkStaff)->render();
+
+            return $notification->category === 'missing_submission'
+                && $notification->via($lkStaff) === ['database', 'mail']
+                && in_array($submitUrl, $notification->links, true)
+                && str_contains($html, e($submitUrl))
+                && str_contains($html, 'for review')
+                && str_contains($html, 'Powered by Dex Labs Solutions');
+        });
+        Notification::assertNotSentTo($msaStaff, SystemNotification::class,
+            fn (SystemNotification $n) => str_contains($n->title, 'catering'));
+    }
+
     public function test_super_admin_can_manage_every_module(): void
     {
         $admin = $this->staffMember('super-admin');
@@ -165,7 +200,7 @@ class NotificationsAndSchedulingTest extends TestCase
         $this->assertSame('weekdays', $kisumu->requirementFor(OperationalModule::Catering)->frequency);
 
         $this->actingAs($admin)->put(route('admin.staff.update', $staff), [
-            'email' => $staff->email, 'roles' => [Role::firstWhere('key', 'campus-housekeeper')->id],
+            'name' => $staff->name, 'email' => $staff->email, 'roles' => [Role::firstWhere('key', 'campus-housekeeper')->id],
             'campuses' => [$kisumu->id], 'primary_campus' => $kisumu->id,
         ])->assertRedirect();
         $this->assertTrue($staff->fresh()->roles->contains('key', 'campus-housekeeper'));

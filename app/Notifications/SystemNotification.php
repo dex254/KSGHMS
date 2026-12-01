@@ -29,11 +29,14 @@ class SystemNotification extends Notification implements ShouldQueue
         'record_locked' => 'Record locked',
         'record_rejected' => 'Record returned',
         'approval_required' => 'Approval required',
+        'pricing_approval' => 'Pricing awaiting approval',
+        'pricing_decision' => 'Pricing decision',
         'system_alert' => 'System alert',
     ];
 
     /**
      * @param  array{type?: string, id?: int|string, reference?: string}  $related
+     * @param  array<string, string>  $links  extra email links, label => URL
      */
     public function __construct(
         public string $category,
@@ -42,6 +45,7 @@ class SystemNotification extends Notification implements ShouldQueue
         public ?string $url = null,
         public array $related = [],
         public bool $sendMail = false,
+        public array $links = [],
     ) {
         $this->afterCommit();
     }
@@ -69,15 +73,14 @@ class SystemNotification extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $mail = (new MailMessage)
+        return (new MailMessage)
             ->subject($this->title.' · '.config('ksg.system_short_name'))
-            ->greeting('Dear '.$notifiable->name.',')
-            ->line($this->message);
-
-        if ($this->url) {
-            $mail->action('Open in the system', $this->url);
-        }
-
-        return $mail->salutation('Regards, '.config('ksg.institution'));
+            ->markdown('emails.system-notification', [
+                'recipientName' => $notifiable->name,
+                'heading' => $this->title,
+                'body' => $this->message,
+                'primaryUrl' => $this->url,
+                'links' => $this->links,
+            ]);
     }
 }

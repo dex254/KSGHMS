@@ -2,15 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Enums\OperationalModule;
 use App\Enums\RecordStatus;
 use App\Models\AuditLog;
 use App\Models\CateringDailyRecord;
 use App\Models\ConferenceRecord;
 use App\Models\HospitalityRecord;
+use App\Models\Hostel;
 use App\Models\HousekeepingDailyRecord;
 use App\Models\OperationalCategory;
 use App\Models\Permission;
+use App\Models\PricingConfiguration;
+use App\Services\Pricing\PriceCatalogue;
 use Database\Seeders\AccessControlSeeder;
+use Database\Seeders\HostelSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -107,42 +112,169 @@ class OperationalRecordsTest extends TestCase
         $this->assertSame(2, $record->participantCounts()->count());
     }
 
-    public function test_housekeeping_calculates_occupancy_and_rejects_impossible_room_counts(): void
+    private function housekeepingPayload(array $hostels, array $overrides = []): array
+    {
+        return array_merge([
+            'campus_id' => $this->campus()->id, 'reporting_date' => today()->toDateString(), 'intent' => 'submit',
+            'total_rooms' => 100, 'rooms_out_of_service' => 20, 'hostels' => $hostels,
+        ], $overrides);
+    }
+
+    private function roomCategory(string $name): OperationalCategory
+    {
+        return OperationalCategory::where('module', 'housekeeping')->where('name', $name)->firstOrFail();
+    }
+
+    /** An active Lower Kabete price list with the given room rates: [category name, basis] => rate. */
+    private function lowerKabeteRoomRates(array $rates): void
+    {
+        $prices = ['operational_cost' => 0];
+        foreach ($rates as [$category, $basis, $rate]) {
+            $prices[PriceCatalogue::roomKey($this->roomCategory($category)->id, $basis)] = $rate;
+        }
+        PricingConfiguration::factory()->forModule(OperationalModule::Housekeeping)->active()->withPrices($prices)
+            ->create(['campus_id' => $this->campus()->id, 'effective_from' => today()->subMonth()]);
+    }
+
+    private function hostel(string $name, array $categories): Hostel
+    {
+        $hostel = Hostel::factory()->create(['campus_id' => $this->campus()->id, 'name' => $name]);
+        $hostel->categories()->attach(collect($categories)->map(fn ($c) => $this->roomCategory($c)->id));
+
+        return $hostel;
+    }
+
+    public function test_housekeeping_rooms_are_priced_from_the_campus_rates_and_add_up_to_the_totals(): void
     {
         $user = $this->staffMember('campus-housekeeper', $this->campus());
-        $payload = ['campus_id' => $this->campus()->id, 'reporting_date' => today()->toDateString(), 'intent' => 'submit',
-            'total_rooms' => 100, 'rooms_out_of_service' => 20, 'rooms_occupied' => 60, 'rooms_slept_in' => 55];
+        $deluxe = $this->roomCategory('Deluxe rooms')->id;
+        $executive = $this->roomCategory('Executive rooms')->id;
+        $this->lowerKabeteRoomRates([
+            ['Deluxe rooms', 'half_board', 4600], ['Deluxe rooms', 'bed_only', 2000], ['Deluxe rooms', 'staff', 1000],
+            ['Executive rooms', 'full_board', 6000],
+        ]);
+        $wamalwa = $this->hostel('Wamalwa Hostel', ['Deluxe rooms']);
 
-        $this->actingAs($user)->post(route('housekeeping.store'), ['rooms_occupied' => 81] + $payload)->assertSessionHasErrors('rooms_occupied');
-        $this->actingAs($user)->post(route('housekeeping.store'), ['rooms_slept_in' => 61] + $payload)->assertSessionHasErrors('rooms_slept_in');
-        $this->actingAs($user)->post(route('housekeeping.store'), ['rooms_out_of_service' => 101] + $payload)->assertSessionHasErrors('rooms_out_of_service');
+        $payload = $this->housekeepingPayload([
+            $wamalwa->id => ['lines' => [
+                // Rates posted from the browser are ignored: they come from the price list.
+                ['package' => "{$deluxe}:half_board", 'participant_rooms' => 5, 'staff_rooms' => 2, 'participant_rate' => 1],
+                ['package' => "{$deluxe}:bed_only", 'participant_rooms' => 8],
+                ['package' => "{$deluxe}:bed_only"],
+            ]],
+            'new_1' => ['name' => 'Margaret Kobia Hostel', 'category_id' => $executive, 'lines' => [['package' => "{$executive}:full_board", 'participant_rooms' => 10]]],
+        ]);
 
         $this->actingAs($user)->post(route('housekeeping.store'), $payload)->assertRedirect();
 
         $record = HousekeepingDailyRecord::sole();
-        $this->assertSame(80, $record->available_rooms);
-        $this->assertSame(20, $record->vacant_rooms);
-        $this->assertSame(75.0, $record->occupancy_rate);
-        $this->assertSame(55, $record->rooms_slept_in);
+        $this->assertSame([23, 2, 25], [$record->participant_rooms, $record->staff_rooms, $record->rooms_occupied]);
+        $this->assertSame([80, 55, 31.25], [$record->available_rooms, $record->vacant_rooms, $record->occupancy_rate]);
+        $this->assertSame(3, $record->hostelLines()->count());
+        // 5 × 4,600 + 2 × 1,000 staff + 8 × 2,000 + 10 × 6,000
+        $this->assertSame('101000.00', $record->projected_revenue);
+        $this->assertSame([$deluxe, 'half_board', '4600.00', '1000.00'], array_values($record->hostelLines()->where('board_basis', 'half_board')->sole()->only(['category_id', 'board_basis', 'participant_rate', 'staff_rate'])));
+        $this->assertSame([$executive], Hostel::firstWhere('name', 'Margaret Kobia Hostel')->categories()->pluck('operational_categories.id')->all());
+
+        $this->actingAs($user)->get($record->url())->assertOk()
+            ->assertSeeInOrder(['By hostel', 'Margaret Kobia Hostel', 'Executive rooms · Full board', 'Wamalwa Hostel', 'Deluxe rooms · Half board', 'Wamalwa Hostel total', 'All hostels', '101,000.00']);
     }
 
-    public function test_housekeeping_room_categories_drive_the_totals(): void
+    public function test_housekeeping_rejects_impossible_room_counts_and_rooms_without_an_approved_rate(): void
     {
         $user = $this->staffMember('campus-housekeeper', $this->campus());
-        [$single, $double] = OperationalCategory::where('module', 'housekeeping')->take(2)->pluck('id')->all();
+        $deluxe = $this->roomCategory('Deluxe rooms')->id;
+        $this->lowerKabeteRoomRates([['Deluxe rooms', 'bed_only', 2000]]);
+        $hostel = $this->hostel('Sawe Hostel', ['Deluxe rooms']);
+        $lines = fn (array $line) => [$hostel->id => ['lines' => [$line]]];
 
-        $this->actingAs($user)->post(route('housekeeping.store'), [
-            'campus_id' => $this->campus()->id, 'reporting_date' => today()->toDateString(), 'intent' => 'submit',
-            'total_rooms' => 1, 'rooms_out_of_service' => 0, 'rooms_occupied' => 0, 'rooms_slept_in' => 0,
-            'rooms' => [
-                $single => ['total_rooms' => 30, 'rooms_out_of_service' => 2, 'rooms_occupied' => 20, 'rooms_slept_in' => 18],
-                $double => ['total_rooms' => 20, 'rooms_out_of_service' => 0, 'rooms_occupied' => 10, 'rooms_slept_in' => 10],
-            ],
-        ])->assertRedirect();
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['package' => "{$deluxe}:bed_only", 'participant_rooms' => 81])))
+            ->assertSessionHasErrors('rooms_occupied');
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['package' => "{$deluxe}:bed_only", 'participant_rooms' => 1]), ['rooms_out_of_service' => 101]))
+            ->assertSessionHasErrors('rooms_out_of_service');
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['participant_rooms' => 3])))
+            ->assertSessionHasErrors("hostels.{$hostel->id}.lines.0.package");
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['package' => $this->roomCategory('Executive rooms')->id.':bed_only', 'participant_rooms' => 3])))
+            ->assertSessionHasErrors("hostels.{$hostel->id}.lines.0.package");
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['package' => "{$deluxe}:full_board", 'participant_rooms' => 3])))
+            ->assertSessionHasErrors("hostels.{$hostel->id}.lines.0.package");
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['package' => "{$deluxe}:bed_only", 'staff_rooms' => 4])))
+            ->assertSessionHasErrors("hostels.{$hostel->id}.lines.0.staff_rooms");
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload(['new_1' => ['name' => '', 'lines' => [['package' => "{$deluxe}:bed_only", 'participant_rooms' => 2]]]]))
+            ->assertSessionHasErrors(['hostels.new_1.name', 'hostels.new_1.category_id']);
 
-        $record = HousekeepingDailyRecord::sole();
-        $this->assertSame([50, 2, 30, 28], [$record->total_rooms, $record->rooms_out_of_service, $record->rooms_occupied, $record->rooms_slept_in]);
-        $this->assertSame(2, $record->roomFigures()->count());
+        $this->assertSame(0, HousekeepingDailyRecord::count());
+
+        // A draft may wait for the missing rates.
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload($lines(['package' => "{$deluxe}:full_board", 'staff_rooms' => 4]), ['intent' => 'draft']))->assertRedirect();
+        $draft = HousekeepingDailyRecord::sole();
+        $this->assertSame(4, $draft->staff_rooms);
+        $this->assertNull($draft->hostelLines()->first()->staff_rate);
+    }
+
+    public function test_housekeepers_name_a_hostel_once_and_cannot_rename_it_or_use_another_campus_hostel(): void
+    {
+        $user = $this->staffMember('campus-housekeeper', $this->campus());
+        $deluxe = $this->roomCategory('Deluxe rooms')->id;
+        $this->lowerKabeteRoomRates([['Deluxe rooms', 'bed_breakfast', 2800]]);
+        $line = ['package' => "{$deluxe}:bed_breakfast", 'participant_rooms' => 3];
+
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload(['new_1' => ['name' => 'Gateere  Hostel', 'category_id' => $deluxe, 'lines' => [$line]]]))->assertRedirect();
+        $hostel = Hostel::sole();
+        $this->assertSame([$this->campus()->id, $user->id, 'Gateere Hostel'], [$hostel->campus_id, $hostel->created_by, $hostel->name]);
+
+        $this->actingAs($user)->get(route('housekeeping.create', ['date' => today()->subDay()->toDateString()]))->assertOk()
+            ->assertSee('Gateere Hostel')->assertSee('Deluxe rooms · Bed and breakfast · KES 2,800')
+            ->assertDontSee('Reporting officer')->assertDontSee('Entered by');
+
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload(
+            [$hostel->id => ['name' => 'Renamed Hostel', 'category_id' => $this->roomCategory('Executive rooms')->id, 'lines' => [$line]]], ['reporting_date' => today()->subDay()->toDateString()],
+        ))->assertRedirect();
+        $this->assertSame('Gateere Hostel', $hostel->fresh()->name);
+        $this->assertSame([$deluxe], $hostel->categories()->pluck('operational_categories.id')->all());
+
+        $mombasa = Hostel::factory()->create(['campus_id' => $this->campus('MSA')->id]);
+        $this->actingAs($user)->post(route('housekeeping.store'), $this->housekeepingPayload(
+            [$mombasa->id => ['lines' => [$line]]], ['reporting_date' => today()->subDays(2)->toDateString()],
+        ))->assertSessionHasErrors("hostels.{$mombasa->id}");
+    }
+
+    public function test_administrators_rename_hostels_and_change_their_room_categories(): void
+    {
+        $admin = $this->staffMember('super-admin');
+        $campus = $this->campus();
+        $first = $this->hostel('Wamalwa Hostl', ['Deluxe rooms']);
+        $second = $this->hostel('Kenyatta Hostel', ['Standard rooms']);
+        $executive = $this->roomCategory('Executive rooms')->id;
+        $campusFields = ['name' => $campus->name, 'code' => $campus->code];
+        $hostels = fn (string $firstName, array $firstCategories) => ['hostels' => [
+            $first->id => ['name' => $firstName, 'categories' => $firstCategories],
+            $second->id => ['name' => 'Kenyatta Hostel', 'categories' => [$this->roomCategory('Standard rooms')->id]],
+        ]];
+
+        $this->actingAs($admin)->get(route('admin.campuses.edit', $campus))->assertOk()->assertSee('Wamalwa Hostl');
+
+        $this->actingAs($admin)->put(route('admin.campuses.update', $campus), $campusFields + $hostels('Kenyatta hostel', [$executive]))
+            ->assertSessionHasErrors('hostels.'.$first->id.'.name');
+        $this->actingAs($admin)->put(route('admin.campuses.update', $campus), $campusFields + $hostels('Wamalwa Hostel', []))
+            ->assertSessionHasErrors('hostels.'.$first->id.'.categories');
+
+        $this->actingAs($admin)->put(route('admin.campuses.update', $campus), $campusFields + $hostels('Wamalwa Hostel', [$this->roomCategory('Deluxe rooms')->id, $executive]))
+            ->assertRedirect(route('campuses.show', $campus));
+        $this->assertSame('Wamalwa Hostel', $first->fresh()->name);
+        $this->assertSame(['Deluxe rooms', 'Executive rooms'], $first->categories()->pluck('name')->all());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'campus_updated', 'auditable_id' => $campus->id]);
+    }
+
+    public function test_charge_sheet_hostels_are_seeded_with_their_room_categories(): void
+    {
+        $this->seed(HostelSeeder::class);
+        $this->seed(HostelSeeder::class);
+
+        $this->assertSame(['Gateere Hostel', 'Margaret Kobia Hostel', 'Mekatilili Hostel', 'Sawe Hostel', 'Wamalwa Hostel'], $this->campus()->hostels()->pluck('name')->all());
+        $this->assertSame(['Executive rooms'], Hostel::firstWhere('name', 'Margaret Kobia Hostel')->categories()->pluck('name')->all());
+        $this->assertCount(4, Hostel::firstWhere('name', 'Ultra-Modern Complex')->categories);
+        $this->assertSame(0, Hostel::where('campus_id', $this->campus('HQ')->id)->count());
     }
 
     public function test_multiple_conferences_can_be_registered_on_the_same_date(): void
@@ -198,20 +330,20 @@ class OperationalRecordsTest extends TestCase
         $this->actingAs($lowerKabete)->get(route('catering.index'))->assertOk()->assertDontSee($mombasaRecord->reference);
     }
 
-    public function test_entry_on_behalf_is_recorded_and_ordinary_users_cannot_impersonate(): void
+    public function test_records_are_always_attributed_to_the_signed_in_user(): void
     {
         $campus = $this->campus();
         $housekeeper = $this->staffMember('campus-housekeeper', $campus);
         $officer = $this->staffMember('support-staff', $campus, ['catering.enter']);
 
-        $this->actingAs($housekeeper)->post(route('catering.store'), $this->cateringPayload(['responsible_staff_id' => $officer->id]))->assertRedirect();
+        $this->actingAs($housekeeper)->post(route('catering.store'), $this->cateringPayload(['responsible_staff_id' => $officer->id, 'intent' => 'draft']))->assertRedirect();
         $record = CateringDailyRecord::sole();
-        $this->assertSame($officer->id, $record->responsible_staff_id);
-        $this->assertSame($housekeeper->id, $record->entered_by);
-        $this->assertSame($housekeeper->id, $record->submitted_by);
+        $this->assertSame([$housekeeper->id, $housekeeper->id], [$record->responsible_staff_id, $record->entered_by]);
 
-        $this->actingAs($officer)->post(route('catering.store'), $this->cateringPayload(['reporting_date' => today()->subDay()->toDateString(), 'responsible_staff_id' => $housekeeper->id]))->assertRedirect();
-        $this->assertSame($officer->id, CateringDailyRecord::latest('id')->first()->responsible_staff_id);
+        // Editing keeps the officer who created the record.
+        $this->actingAs($housekeeper)->put(route('catering.update', $record), ['paid_staff' => 1, 'unpaid_staff' => 1, 'other_participants' => 1, 'responsible_staff_id' => $officer->id, 'intent' => 'submit'])
+            ->assertRedirect($record->url());
+        $this->assertSame($housekeeper->id, $record->fresh()->responsible_staff_id);
     }
 
     public function test_support_staff_only_reach_the_modules_assigned_to_them(): void

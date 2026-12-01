@@ -32,6 +32,11 @@ class CateringDailyRecord extends Model
         return $this->hasMany(CateringParticipantCount::class);
     }
 
+    public function mealCounts(): HasMany
+    {
+        return $this->hasMany(CateringMealCount::class);
+    }
+
     public function displayTitle(): string
     {
         return 'Daily catering report – '.$this->reporting_date->format('j M Y');

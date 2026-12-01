@@ -12,7 +12,8 @@ use Illuminate\Validation\ValidationException;
  * daily (date), weekly (week = 2026-W45), monthly (month = 2026-11),
  * quarterly (year + quarter 1–4, or quarter_start = 2026-02 for a custom
  * three months), half_yearly (year + half 1–2, or half_start = 2026-03),
- * annual (year), custom (from + to).
+ * annual (year), custom (from + to), and the SHORTCUTS (previous_day …
+ * previous_year: the last complete period of that length).
  */
 class PeriodResolver
 {
@@ -30,11 +31,28 @@ class PeriodResolver
         'custom' => 'Custom date range',
     ];
 
+    /** One-click shortcuts on the report form: the last complete period of each length. */
+    public const SHORTCUTS = [
+        'previous_day' => 'Yesterday',
+        'previous_week' => 'Last week',
+        'previous_month' => 'Last month',
+        'previous_quarter' => 'Last quarter',
+        'previous_half' => 'Last half-year',
+        'previous_year' => 'Last year',
+    ];
+
+    /** Query keys that describe a period. */
+    public const QUERY_KEYS = ['period', 'date', 'week', 'month', 'year', 'quarter', 'quarter_start', 'half', 'half_start', 'from', 'to'];
+
     /** @param  array<string, mixed>  $input */
     public function resolve(array $input, string $default = 'this_month'): ReportingPeriod
     {
         $period = $input['period'] ?? $default;
         $today = today();
+
+        if (array_key_exists($period, self::SHORTCUTS)) {
+            return $this->relative($period);
+        }
 
         try {
             return match ($period) {
@@ -71,6 +89,51 @@ class PeriodResolver
             'previous_half' => $this->half(['year' => $today->copy()->subMonthsNoOverflow(6)->year, 'half' => $today->copy()->subMonthsNoOverflow(6)->month <= 6 ? 1 : 2]),
             'previous_year' => $this->year($today->year - 1),
             default => throw new \InvalidArgumentException("Unknown relative period [{$period}]"),
+        };
+    }
+
+    /**
+     * The period of the same kind and length $steps periods earlier
+     * (negative) or later (positive): the day, week, month, three months,
+     * six months or year before / after; custom ranges move by their length.
+     */
+    public function shift(ReportingPeriod $period, int $steps): ReportingPeriod
+    {
+        $from = $period->from->copy();
+
+        return match ($period->type) {
+            'daily' => $this->day($from->addDays($steps)),
+            'weekly' => $this->week($from->addWeeks($steps)->format('o-\WW')),
+            'monthly' => $this->month($from->addMonthsNoOverflow($steps)->format('Y-m')),
+            'quarterly' => $this->resolve($this->query($this->quarter(['quarter_start' => $from->addMonthsNoOverflow(3 * $steps)->format('Y-m')]))),
+            'half_yearly' => $this->resolve($this->query($this->half(['half_start' => $from->addMonthsNoOverflow(6 * $steps)->format('Y-m')]))),
+            'annual' => $this->year($from->year + $steps),
+            default => ReportingPeriod::between($from->addDays($period->dayCount() * $steps), $period->to->copy()->addDays($period->dayCount() * $steps)),
+        };
+    }
+
+    /**
+     * Report form values that select this period again. Calendar quarters
+     * and halves are expressed as quarter / half of a year.
+     *
+     * @return array<string, string|int>
+     */
+    public function query(ReportingPeriod $period): array
+    {
+        $from = $period->from;
+
+        return match ($period->type) {
+            'daily' => ['period' => 'daily', 'date' => $from->toDateString()],
+            'weekly' => ['period' => 'weekly', 'week' => $from->format('o-\WW')],
+            'monthly' => ['period' => 'monthly', 'month' => $from->format('Y-m')],
+            'quarterly' => in_array($from->month, [1, 4, 7, 10], true)
+                ? ['period' => 'quarterly', 'year' => $from->year, 'quarter' => $from->quarter]
+                : ['period' => 'quarterly', 'quarter_start' => $from->format('Y-m')],
+            'half_yearly' => in_array($from->month, [1, 7], true)
+                ? ['period' => 'half_yearly', 'year' => $from->year, 'half' => $from->month === 1 ? 1 : 2]
+                : ['period' => 'half_yearly', 'half_start' => $from->format('Y-m')],
+            'annual' => ['period' => 'annual', 'year' => $from->year],
+            default => $period->toQuery(),
         };
     }
 

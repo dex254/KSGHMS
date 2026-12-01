@@ -8,7 +8,7 @@
         <x-field name="room" label="Conference room" :value="$record->room" />
         <div>
             <span class="ksg-label">Number of days</span>
-            <output data-calc="days" data-fields="start_date,end_date" class="mt-1.5 block rounded-lg border border-ksg-green/20 bg-ksg-green-50 px-3.5 py-2.5 text-[15px] font-semibold tabular-nums text-ksg-green">0</output>
+            <output name="calc_days" data-calc="days" data-fields="start_date,end_date" class="mt-1.5 block rounded-lg border border-ksg-green/20 bg-ksg-green-50 px-3.5 py-2.5 text-[15px] font-semibold tabular-nums text-ksg-green">0</output>
         </div>
         <x-field type="select" name="conference_status" label="Conference status" required :value="$record->conference_status" :options="\App\Enums\ConferenceStatus::options()" :placeholder="false" />
     </div>
@@ -20,7 +20,7 @@
         <x-field type="number" name="external_participants" label="Number of external participants" required :value="$record->external_participants" />
         <div>
             <span class="ksg-label">Total participants</span>
-            <output data-calc="sum" data-fields="ksg_participants,external_participants" class="mt-1.5 block rounded-lg border border-ksg-green/20 bg-ksg-green-50 px-3.5 py-2.5 text-[15px] font-semibold tabular-nums text-ksg-green">0</output>
+            <output name="calc_participants" data-calc="sum" data-fields="ksg_participants,external_participants" class="mt-1.5 block rounded-lg border border-ksg-green/20 bg-ksg-green-50 px-3.5 py-2.5 text-[15px] font-semibold tabular-nums text-ksg-green">0</output>
         </div>
     </div>
 </x-form-section>

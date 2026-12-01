@@ -9,6 +9,7 @@
     </dl>
     <x-dl class="mt-6" :items="[
         'Organiser' => $record->organiser, 'Organising department' => $record->organising_department, 'Category' => $record->category?->name,
+        'Charge basis' => $record->conference_package?->label(),
         'Dates' => ($record->start_date?->format('j M Y') ?? '—').' – '.($record->end_date?->format('j M Y') ?? '—'),
         'Times' => $record->start_time ? substr($record->start_time, 0, 5).' – '.substr((string) $record->end_time, 0, 5) : null,
         'Venue / room' => trim($record->venue.' '.($record->room ? '· '.$record->room : '')),

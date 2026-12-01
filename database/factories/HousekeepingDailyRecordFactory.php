@@ -29,7 +29,8 @@ class HousekeepingDailyRecordFactory extends Factory
             'total_rooms' => $total,
             'rooms_out_of_service' => $oos,
             'rooms_occupied' => $occupied,
-            'rooms_slept_in' => $occupied - 5,
+            'participant_rooms' => $occupied - 5,
+            'staff_rooms' => 5,
             'status' => RecordStatus::Submitted,
             'created_by' => User::factory(),
         ] + Calculations::housekeeping($total, $oos, $occupied);

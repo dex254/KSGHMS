@@ -19,6 +19,7 @@
                             <span class="block text-xs text-neutral-500">{{ match ($key) {
                                 'comprehensive' => 'All modules, comparison and compliance',
                                 'consolidated' => 'Institution-wide totals for all modules',
+                                'financial' => 'Volumes, revenues and costs by day, week or month',
                                 'campus' => 'All modules for one campus',
                                 'comparison' => 'Key indicators side by side per campus',
                                 'compliance' => 'Required vs completed submissions',
@@ -30,7 +31,7 @@
             </div>
         </x-form-section>
 
-        <x-form-section title="Reporting period" letter="2">
+        <x-form-section title="Reporting period" letter="2" description="Choose a period and select Generate report, or use a shortcut for the last complete period.">
             <div class="flex flex-wrap items-end gap-3">
                 <div class="w-full sm:w-56">
                     <label class="ksg-label text-xs" for="period_select">Period</label>
@@ -56,6 +57,18 @@
                 <div data-period="half_yearly"><label class="ksg-label text-xs" for="r_hs">or custom 6 months starting</label><input id="r_hs" type="month" name="half_start" class="ksg-input mt-1"></div>
                 <div data-period="custom"><label class="ksg-label text-xs" for="r_from">From date</label><input id="r_from" type="date" name="from" value="{{ today()->startOfMonth()->toDateString() }}" class="ksg-input mt-1"></div>
                 <div data-period="custom"><label class="ksg-label text-xs" for="r_to">To date</label><input id="r_to" type="date" name="to" value="{{ today()->toDateString() }}" class="ksg-input mt-1"></div>
+                <div><label class="ksg-label text-xs" for="r_breakdown">Financial summary columns</label>
+                    <select id="r_breakdown" name="breakdown" class="ksg-input mt-1">
+                        <option value="">Automatic</option>
+                        @foreach (\App\Services\Reporting\FinancialSummary::UNITS as $unit => $label)<option value="{{ $unit }}" @selected(request('breakdown') === $unit)>{{ $label }}</option>@endforeach
+                    </select>
+                </div>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Period shortcuts">
+                <span class="text-xs text-neutral-500">Shortcuts:</span>
+                @foreach (\App\Services\Reporting\PeriodResolver::SHORTCUTS as $key => $label)
+                    <button type="submit" name="period" value="{{ $key }}" class="ksg-btn-secondary text-sm">{{ $label }}</button>
+                @endforeach
             </div>
         </x-form-section>
 

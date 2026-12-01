@@ -68,29 +68,14 @@
                         <p class="mt-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-[15px] font-medium">{{ $record->reporting_date->format('l j M Y') }}</p>
                     </div>
                 @endif
-
-                @if ($canEnterOnBehalf)
-                    <x-field type="select" name="responsible_staff_id" :label="$module === \App\Enums\OperationalModule::Conference ? 'Responsible officer' : ($module === \App\Enums\OperationalModule::Hospitality ? 'Responsible staff member' : 'Reporting officer')"
-                             :value="$record->responsible_staff_id ?? auth()->id()" :options="$staffOptions->mapWithKeys(fn ($s) => [$s->id => $s->name.($s->staff_number ? ' ('.$s->staff_number.')' : '')])" :placeholder="false"
-                             help="Choose another officer only when entering on their behalf." />
-                @else
-                    <div>
-                        <span class="ksg-label">{{ $module === \App\Enums\OperationalModule::Conference ? 'Responsible officer' : 'Reporting officer' }}</span>
-                        <p class="mt-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-[15px] font-medium">{{ $record->responsibleStaff?->name ?? auth()->user()->name }}</p>
-                    </div>
-                @endif
-
-                <div>
-                    <span class="ksg-label">Entered by</span>
-                    <p class="mt-1.5 rounded-lg border border-ksg-green/20 bg-ksg-green-50 px-3.5 py-2.5 text-[15px] font-medium text-ksg-green">{{ auth()->user()->name }}</p>
-                    <p class="mt-1 text-xs text-neutral-500">Recorded automatically from your sign-in.</p>
-                </div>
             </div>
 
             @includeIf('operations.'.$module->value.'._fields-a')
         </x-form-section>
 
         @include('operations.'.$module->value.'._fields')
+
+        @include('operations._pricing')
 
         {{-- Persistent actions --}}
         <div class="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur">

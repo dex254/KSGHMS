@@ -5,10 +5,13 @@ return [
     'system_name' => 'Integrated Catering, Housekeeping, Hospitality and Conference Management System',
     'system_short_name' => env('KSG_SYSTEM_SHORT_NAME', 'KSG ICHHCMS'),
 
-    // Path under public/. Drop the official logo here; a monogram is shown until it exists.
-    'logo' => env('KSG_LOGO_PATH', 'images/ksg-logo.png'),
+    // Path under public/. A monogram is shown if the file is missing.
+    'logo' => env('KSG_LOGO_PATH', 'assets/ksg-logo.png'),
 
     'support_email' => env('KSG_SUPPORT_EMAIL', 'ict@ksg.ac.ke'),
+
+    // Shown in the footer of every email the system sends.
+    'powered_by' => 'Powered by Dex Labs Solutions',
 
     'otp' => [
         'length' => 6,
@@ -56,6 +59,11 @@ return [
             'corrections.request' => 'Request corrections to locked records',
             'corrections.approve' => 'Approve or reject correction requests',
         ],
+        'Pricing' => [
+            'pricing.view' => 'View campus pricing, price history and financial implications',
+            'pricing.manage' => 'Configure campus prices and submit them for approval',
+            'pricing.approve' => 'Approve, reject and activate campus prices',
+        ],
         'Reporting' => [
             'reports.view' => 'Generate campus reports',
             'reports.consolidated' => 'Generate consolidated, comparison and compliance reports',
@@ -87,11 +95,46 @@ return [
         'compliance' => ['label' => 'Reporting Compliance', 'route' => 'reports.compliance', 'group' => 'Reports', 'permissions' => ['reports.consolidated']],
         'scheduler' => ['label' => 'Report Scheduler', 'route' => 'scheduler.index', 'group' => 'Reports', 'permissions' => ['scheduler.view', 'scheduler.manage']],
         'corrections' => ['label' => 'Corrections', 'route' => 'corrections.index', 'group' => 'Approvals', 'permissions' => ['corrections.request', 'corrections.approve']],
+        'pricing' => ['label' => 'Pricing Settings', 'route' => 'pricing.index', 'group' => 'Administration', 'permissions' => ['pricing.view', 'pricing.manage', 'pricing.approve']],
         'staff' => ['label' => 'Staff Management', 'route' => 'admin.staff.index', 'group' => 'Administration', 'permissions' => ['staff.manage']],
         'role-centres' => ['label' => 'Role Centres & Permissions', 'route' => 'admin.role-centres.index', 'group' => 'Administration', 'permissions' => ['roles.manage']],
         'audit' => ['label' => 'Audit Logs', 'route' => 'admin.audit.index', 'group' => 'Administration', 'permissions' => ['audit.view']],
         'settings' => ['label' => 'System Settings', 'route' => 'admin.settings.edit', 'group' => 'Administration', 'permissions' => ['settings.manage']],
         'notifications' => ['label' => 'Notifications', 'route' => 'notifications', 'group' => null, 'permissions' => [], 'hidden_in_nav' => true],
+    ],
+
+    /*
+    | Reporting: conference categories counted as programmes (not
+    | conferences) in the financial summary.
+    */
+    'reports' => [
+        'programme_categories' => ['Training programme'],
+    ],
+
+    /*
+    | The consolidated charge sheet printed from Pricing Settings. Tariffs
+    | come from the active campus price lists; these are its fixed texts.
+    */
+    'charge_sheet' => [
+        'title' => 'Consolidated Charge Sheet',
+        'tagline' => 'Empowering the Public Service',
+        'reference' => env('KSG_CHARGE_SHEET_REFERENCE', 'KSG/PS/2025/CS.1'),
+        'basis' => 'Pricing Structure of December 2025, as amended by Addendum No. 1',
+        'issued_by' => 'Office of the Director General',
+        'signatory_name' => env('KSG_CHARGE_SHEET_SIGNATORY', 'Prof. Nura Mohamed, Ph.D., EBS'),
+        'signatory_title' => 'Director General, Kenya School of Government',
+        'conditions' => [
+            'Tax' => 'All charges are inclusive of applicable taxes and are quoted in Kenya Shillings.',
+            'Confirmation' => 'A booking is confirmed on payment of at least fifty per cent (50%) of the quoted amount or on presentation of a fully executed Local Purchase or Local Service Order.',
+            'Payment' => 'Full payment shall be made prior to the delivery of the service. No certificate, transcript or completion document is released while a balance remains outstanding.',
+            'Cancellation' => 'Cancellations must be communicated at least twenty-four (24) hours before the scheduled arrival or event; failure to do so may attract charges of up to 100% of the booking cost. For services, cancellation attracts charges equivalent to costs already incurred.',
+            'Discounts' => 'The Campus Director may approve a discount of up to ten per cent (10%) for stays of seven nights or more, group bookings of ten rooms or more, and corporate clients on negotiated volume rates.',
+            'Agents' => 'The Campus Director may, with the approval of the Director General, contract accredited agents and agree a commission structure.',
+            'Occupancy' => 'Accommodation rates are for single occupancy unless stated otherwise; double occupancy attracts the applicable supplements.',
+            'Precedence' => 'Where a tariff in this sheet overlaps with the Pricing Structure, the specific line governs and the rest of the Pricing Structure continues to apply.',
+            'Clarification' => 'Any question on the application of a rate is referred to the Director General, whose written clarification is final.',
+            'Amendments' => 'Later amendments require Council approval and are recorded on the amendment record below.',
+        ],
     ],
 
     /*
@@ -105,6 +148,8 @@ return [
         'approval.housekeeping' => false,
         'approval.hospitality' => false,
         'approval.conference' => false,
+        // Refuse submission of a record that no active campus price list prices.
+        'pricing.require_for_submission' => false,
         'reminders.catering_time' => '19:00',
         'reminders.escalate_missing' => true,
         'reports.daily_time' => '08:00',

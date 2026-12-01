@@ -48,6 +48,7 @@
     <div class="grid gap-6 xl:grid-cols-3">
         <div class="space-y-6 xl:col-span-2">
             @include('operations.'.$module->value.'._details')
+            @include('operations._pricing-details')
 
             @canany(['review', 'approve'], $record)
                 <section class="ksg-card p-5" aria-labelledby="review-heading">

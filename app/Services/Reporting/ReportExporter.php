@@ -31,7 +31,13 @@ class ReportExporter
 
         $sheet = $book->getActiveSheet()->setTitle('Executive Summary');
         $row = $this->header($sheet, $report);
-        $row = $this->table($sheet, $row, ['Indicator', 'Value'], $report['summary']);
+        $row = $this->table($sheet, $row, ReportBuilder::summaryHeadings($report), $report['summary']);
+
+        if (isset($report['financial'])) {
+            $sheet = $book->createSheet()->setTitle('Financial Summary');
+            $row = $this->header($sheet, $report, 'Financial summary ('.strtolower($report['financial']['unit_label']).')');
+            $this->table($sheet, $row, ...$this->financialTable($report['financial']));
+        }
 
         $modules = ['catering' => 'Catering', 'housekeeping' => 'Housekeeping', 'hospitality' => 'Hospitality', 'conference' => 'Conferences'];
         foreach ($modules as $key => $title) {
@@ -60,24 +66,32 @@ class ReportExporter
                 $report['catering']['by_bucket'][$key]['total_participants'] ?? 0,
                 $report['catering']['by_bucket'][$key]['total_staff'] ?? 0,
                 $report['housekeeping']['by_bucket'][$key]['rooms_occupied'] ?? 0,
-                $report['housekeeping']['by_bucket'][$key]['rooms_slept_in'] ?? 0,
+                $report['housekeeping']['by_bucket'][$key]['participant_rooms'] ?? 0,
+                $report['housekeeping']['by_bucket'][$key]['staff_rooms'] ?? 0,
                 $report['housekeeping']['by_bucket'][$key]['occupancy_rate'] ?? 0,
                 $report['hospitality']['by_bucket'][$key]['total_beneficiaries'] ?? 0,
                 $report['conference']['by_bucket'][$key]['conferences'] ?? 0,
                 $report['conference']['by_bucket'][$key]['total_participants'] ?? 0,
+                $report['catering']['by_bucket'][$key]['projected_cost'] ?? 0,
+                $report['housekeeping']['by_bucket'][$key]['projected_revenue'] ?? 0,
+                $report['hospitality']['by_bucket'][$key]['projected_cost'] ?? 0,
+                $report['conference']['by_bucket'][$key]['projected_revenue'] ?? 0,
             ])->values()->all();
-            $this->table($sheet, $row, ['Period', 'Participants fed', 'KSG staff fed', 'Rooms occupied', 'Rooms slept in', 'Occupancy %',
-                'Hospitality beneficiaries', 'Conferences', 'Conference participants'], $rows);
+            $this->table($sheet, $row, ['Period', 'Participants fed', 'KSG staff fed', 'Rooms occupied', 'Participant rooms', 'Staff rooms', 'Occupancy %',
+                'Hospitality beneficiaries', 'Conferences', 'Conference participants', 'Catering cost (KES)', 'Accommodation revenue (KES)',
+                'Hospitality cost (KES)', 'Conference revenue (KES)'], $rows);
         }
 
         if (isset($report['comparison'])) {
             $sheet = $book->createSheet()->setTitle('Campus Comparison');
             $row = $this->header($sheet, $report, 'Campus comparison');
             $this->table($sheet, $row, ['Campus', 'Compliance %', 'Missing', 'Participants fed', 'Paid staff', 'Unpaid staff', 'Rooms occupied',
-                'Rooms slept in', 'Occupancy %', 'Hospitality services', 'Hospitality guests', 'Conferences', 'Conference participants'],
+                'Participant rooms', 'Staff rooms', 'Occupancy %', 'Hospitality services', 'Hospitality guests', 'Conferences', 'Conference participants',
+                'Catering cost (KES)', 'Accommodation revenue (KES)', 'Hospitality cost (KES)', 'Conference revenue (KES)'],
                 collect($report['comparison'])->map(fn ($c) => [$c['campus'], $c['compliance'], $c['missing'], $c['participants_fed'], $c['paid_staff'],
-                    $c['unpaid_staff'], $c['rooms_occupied'], $c['rooms_slept_in'], $c['occupancy_rate'], $c['hospitality_services'],
-                    $c['hospitality_guests'], $c['conferences'], $c['conference_participants']])->all());
+                    $c['unpaid_staff'], $c['rooms_occupied'], $c['participant_rooms'], $c['staff_rooms'], $c['occupancy_rate'], $c['hospitality_services'],
+                    $c['hospitality_guests'], $c['conferences'], $c['conference_participants'], $c['catering_cost'], $c['accommodation_revenue'],
+                    $c['hospitality_cost'], $c['conference_revenue']])->all());
         }
 
         if (isset($report['compliance']) && in_array('compliance', $report['sections'], true)) {
@@ -113,19 +127,27 @@ class ReportExporter
         fputcsv($handle, []);
 
         $modules = array_values(array_intersect($report['sections'], ['catering', 'housekeeping', 'hospitality', 'conference']));
-        if (count($modules) === 1) {
+        if ($report['type'] === 'financial') {
+            [$headings, $rows] = $this->financialTable($report['financial']);
+            fputcsv($handle, $headings);
+            foreach ($rows as $line) {
+                fputcsv($handle, $line);
+            }
+        } elseif (count($modules) === 1) {
             $section = $report[$modules[0]];
             fputcsv($handle, array_values($section['columns']));
             foreach ($section['rows'] as $r) {
                 fputcsv($handle, collect($section['columns'])->keys()->map(fn ($c) => $r[$c] ?? '')->all());
             }
         } elseif (isset($report['comparison'])) {
-            fputcsv($handle, ['Campus', 'Compliance %', 'Participants fed', 'Rooms occupied', 'Occupancy %', 'Hospitality guests', 'Conferences', 'Conference participants']);
+            fputcsv($handle, ['Campus', 'Compliance %', 'Participants fed', 'Rooms occupied', 'Occupancy %', 'Hospitality guests', 'Conferences', 'Conference participants',
+                'Catering cost (KES)', 'Accommodation revenue (KES)', 'Hospitality cost (KES)', 'Conference revenue (KES)']);
             foreach ($report['comparison'] as $c) {
-                fputcsv($handle, [$c['campus'], $c['compliance'], $c['participants_fed'], $c['rooms_occupied'], $c['occupancy_rate'], $c['hospitality_guests'], $c['conferences'], $c['conference_participants']]);
+                fputcsv($handle, [$c['campus'], $c['compliance'], $c['participants_fed'], $c['rooms_occupied'], $c['occupancy_rate'], $c['hospitality_guests'], $c['conferences'], $c['conference_participants'],
+                    $c['catering_cost'], $c['accommodation_revenue'], $c['hospitality_cost'], $c['conference_revenue']]);
             }
         } else {
-            fputcsv($handle, ['Indicator', 'Value']);
+            fputcsv($handle, ReportBuilder::summaryHeadings($report));
             foreach ($report['summary'] as $line) {
                 fputcsv($handle, $line);
             }
@@ -136,6 +158,24 @@ class ReportExporter
         fclose($handle);
 
         return $csv;
+    }
+
+    /**
+     * Financial summary as headings and rows: one column per period bucket plus the total.
+     *
+     * @param  array<string, mixed>  $financial
+     * @return array{0: array<int, string>, 1: array<int, array<int, mixed>>}
+     */
+    private function financialTable(array $financial): array
+    {
+        $headings = array_merge(['Indicator'], array_values($financial['buckets']), ['TOTAL']);
+        $rows = collect($financial['rows'])->map(fn (array $row) => array_merge(
+            [$row['label'].($row['money'] ? ' (KES)' : '')],
+            collect($financial['buckets'])->keys()->map(fn ($k) => $row['values'][$k] ?? 0)->all(),
+            [$row['total']],
+        ))->values()->all();
+
+        return [$headings, $rows];
     }
 
     private function complianceSheet(Worksheet $sheet, array $report): void

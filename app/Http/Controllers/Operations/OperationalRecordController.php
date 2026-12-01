@@ -10,6 +10,8 @@ use App\Models\Campus;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Auth\ResolvedRoleCentre;
+use App\Services\Pricing\PriceCatalogue;
+use App\Services\Pricing\PricingCalculator;
 use App\Services\Records\RecordWorkflow;
 use App\Services\Reporting\PeriodResolver;
 use App\Services\Reporting\ReportBuilder;
@@ -131,13 +133,14 @@ abstract class OperationalRecordController extends Controller
 
         $model->load(array_merge([
             'campus', 'creator', 'enteredBy', 'submitter', 'updater', 'reviewer', 'approver', 'rejecter', 'responsibleStaff',
-            'activity.user', 'corrections.requester', 'corrections.decider', 'amendments.amender', 'amendments.approver',
+            'activity.user', 'corrections.requester', 'corrections.decider', 'amendments.amender', 'amendments.approver', 'pricingConfiguration',
         ], $this->showRelations()));
 
         return view('operations.show', [
             'module' => $this->module(),
             'record' => $model,
             'approvalRequired' => app(RecordWorkflow::class)->approvalRequired($this->module()),
+            'pricingAmountLabel' => app(PriceCatalogue::class)->amountLabel($this->module()),
         ]);
     }
 
@@ -222,16 +225,10 @@ abstract class OperationalRecordController extends Controller
             'record' => $record,
             'existing' => $existing,
             'campuses' => $resolved->entryCampuses(),
-            'canEnterOnBehalf' => $resolved->can('records.enter-on-behalf'),
-            'staffOptions' => $resolved->can('records.enter-on-behalf') ? $this->staffOptions($record, $resolved) : collect(),
+            // Prices are applied automatically; staff only see them, read-only.
+            'pricingSheet' => app(PricingCalculator::class)->sheetFor($record),
+            'pricingAmountLabel' => app(PriceCatalogue::class)->amountLabel($this->module()),
         ], $this->formData($record, $resolved)));
-    }
-
-    protected function staffOptions(Model $record, ResolvedRoleCentre $resolved)
-    {
-        return User::query()->active()
-            ->when(! $resolved->hasAllCampusAccess(), fn (Builder $q) => $q->whereHas('campuses', fn (Builder $c) => $c->whereIn('campuses.id', $resolved->campuses->pluck('id'))))
-            ->orderBy('name')->get(['id', 'name', 'staff_number']);
     }
 
     protected function find(int $id): Model

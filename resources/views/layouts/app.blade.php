@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
+    <link rel="apple-touch-icon" href="{{ asset(config('ksg.logo')) }}">
     <title>@yield('title', 'Dashboard') · {{ config('ksg.system_short_name') }}</title>
     @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])

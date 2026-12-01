@@ -46,7 +46,8 @@ class DashboardService
                 ['Paid KSG staff fed', $c['paid_staff'], 'catering'],
                 ['Unpaid KSG staff fed', $c['unpaid_staff'], 'catering'],
                 ['Rooms occupied', $h['rooms_occupied'], 'housekeeping'],
-                ['Rooms slept in', $h['rooms_slept_in'], 'housekeeping'],
+                ['Participant rooms', $h['participant_rooms'], 'housekeeping'],
+                ['Staff rooms', $h['staff_rooms'], 'housekeeping'],
                 ['Vacant rooms', $h['vacant_rooms'], 'housekeeping'],
                 ['Average occupancy', $h['occupancy_rate'].'%', 'housekeeping'],
                 ['Total conferences', $f['conferences'], 'conference'],
@@ -79,10 +80,10 @@ class DashboardService
                 ]],
             'occupancy' => ['type' => 'bar', 'labels' => $labels, 'links' => $campusLinks, 'percent' => true,
                 'datasets' => [['label' => 'Occupancy %', 'data' => $comparison->pluck('occupancy_rate')->all()]]],
-            'rooms' => ['type' => 'bar', 'labels' => $labels, 'links' => $campusLinks,
+            'rooms' => ['type' => 'bar', 'labels' => $labels, 'links' => $campusLinks, 'stacked' => true,
                 'datasets' => [
-                    ['label' => 'Rooms occupied', 'data' => $comparison->pluck('rooms_occupied')->all()],
-                    ['label' => 'Rooms slept in', 'data' => $comparison->pluck('rooms_slept_in')->all()],
+                    ['label' => 'Participant rooms', 'data' => $comparison->pluck('participant_rooms')->all()],
+                    ['label' => 'Staff rooms', 'data' => $comparison->pluck('staff_rooms')->all()],
                 ]],
             'hospitality' => ['type' => 'bar', 'labels' => $labels, 'links' => $campusLinks,
                 'datasets' => [

@@ -23,16 +23,41 @@
                          :selected-campuses="request('campus_ids', [])" class="mb-6" />
     @endif
 
+    <nav class="mb-6 flex flex-wrap items-center justify-between gap-3" aria-label="Report period">
+        <a href="{{ $navigation['previous']['url'] }}" class="ksg-btn-secondary" rel="prev">&larr; {{ $navigation['previous']['label'] }}</a>
+        @if ($navigation['next'])
+            <a href="{{ $navigation['next']['url'] }}" class="ksg-btn-secondary" rel="next">{{ $navigation['next']['label'] }} &rarr;</a>
+        @endif
+    </nav>
+
     <section class="ksg-card mb-6 p-5" aria-label="Summary of key indicators">
         <h2 class="font-semibold">Summary of key indicators</h2>
+        @if ($report['compared_with'])
+            <p class="mt-1 text-xs text-neutral-500">Change compared with {{ $report['compared_with']->label }}.</p>
+        @endif
         <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            @foreach ($report['summary'] as [$label, $value])
-                <div class="rounded-xl bg-ksg-cream px-4 py-3"><dt class="text-xs text-neutral-500">{{ $label }}</dt><dd class="mt-1 text-lg font-bold tabular-nums">{{ is_numeric($value) ? number_format($value) : $value }}</dd></div>
+            @foreach ($report['summary'] as $line)
+                @php [$label, $value] = $line; $before = $line[2] ?? null; $change = $line[3] ?? null; @endphp
+                <div class="rounded-xl bg-ksg-cream px-4 py-3">
+                    <dt class="text-xs text-neutral-500">{{ $label }}</dt>
+                    <dd class="mt-1 text-lg font-bold tabular-nums">{{ is_numeric($value) ? number_format($value) : $value }}</dd>
+                    @if ($report['compared_with'] && $before !== null)
+                        <dd class="mt-1 text-xs tabular-nums text-neutral-600" title="{{ $report['compared_with']->label }}">
+                            @if ($change && $change !== 'No change' && $change !== 'New')
+                                <span class="font-semibold">{{ str_starts_with($change, '-') ? '▼' : '▲' }} {{ ltrim($change, '+-') }}</span>
+                            @else
+                                <span class="font-semibold">{{ $change }}</span>
+                            @endif
+                            · was {{ is_numeric($before) ? number_format($before) : $before }}
+                        </dd>
+                    @endif
+                </div>
             @endforeach
         </dl>
     </section>
 
     <div class="space-y-6">
+        @if (in_array('financial', $report['sections'], true)) @include('reports._financial') @endif
         @foreach (['catering', 'housekeeping', 'hospitality', 'conference'] as $key)
             @if (in_array($key, $report['sections'], true))
                 @include('reports._module', ['key' => $key])

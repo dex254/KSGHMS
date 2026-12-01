@@ -11,14 +11,16 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
- * Access management over the existing Staff Database. Staff records come from
- * the KSG staff register (ksg:import-staff); this screen manages their
- * system access, campuses and permissions. Every change is audited.
+ * Staff Management over the Staff Database. Most staff records come from the
+ * KSG staff register (ksg:import-staff); staff not in the register can be
+ * added here. This screen also manages their details, system access, campuses
+ * and permissions, and activation. Every change is audited.
  */
 class StaffController extends Controller
 {
@@ -58,59 +60,85 @@ class StaffController extends Controller
         ]);
     }
 
+    public function create(): View
+    {
+        return view('admin.staff.create', [...$this->formOptions(), 'staff' => new User]);
+    }
+
+    /**
+     * Registers a staff member who is not (yet) in the KSG staff register
+     * import, together with their initial roles, campuses and permissions.
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        $data = $request->validate($this->rules());
+
+        if ($error = $this->superAdminRoleError($request->user(), new User, $data['roles'] ?? [])) {
+            return back()->withErrors(['roles' => $error])->withInput();
+        }
+
+        $staff = DB::transaction(function () use ($data) {
+            $staff = new User;
+            $staff->fill([...collect($data)->only(['staff_number', 'name', 'email', 'phone', 'department', 'job_title'])->all(), 'is_active' => true])->save();
+            $this->audit->log('staff_created', 'staff', $staff, 'Added staff member '.$staff->name, null,
+                collect($staff->only(['staff_number', 'name', 'email', 'phone', 'department', 'job_title']))->filter()->all());
+
+            $this->syncAccess($staff, $data);
+
+            return $staff;
+        });
+
+        return redirect()->route('admin.staff.show', $staff)->with('status', $staff->name.' added to the system.');
+    }
+
     public function edit(User $staff): View
     {
-        return view('admin.staff.edit', [
-            'staff' => $staff->load(['roles', 'campuses', 'directPermissions']),
-            'roles' => Role::with('roleCentre')->orderBy('name')->get(),
-            'campuses' => Campus::orderBy('name')->get(),
-            'permissions' => Permission::orderBy('group')->orderBy('key')->get()->groupBy('group'),
-        ]);
+        return view('admin.staff.edit', [...$this->formOptions(), 'staff' => $staff->load(['roles', 'campuses', 'directPermissions'])]);
     }
 
     public function update(Request $request, User $staff): RedirectResponse
     {
-        $data = $request->validate([
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staff)],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'department' => ['nullable', 'string', 'max:255'],
-            'job_title' => ['nullable', 'string', 'max:255'],
-            'roles' => ['nullable', 'array'],
-            'roles.*' => ['integer', 'exists:roles,id'],
-            'campuses' => ['nullable', 'array'],
-            'campuses.*' => ['integer', 'exists:campuses,id'],
-            'primary_campus' => ['nullable', 'integer'],
-            'permissions' => ['nullable', 'array'],
-            'permissions.*' => ['integer', 'exists:permissions,id'],
-        ]);
+        $data = $request->validate($this->rules($staff));
 
-        if ($staff->is($request->user()) && $staff->roles()->where('key', 'super-admin')->exists()
-            && ! in_array(Role::where('key', 'super-admin')->value('id'), $data['roles'] ?? [])) {
-            return back()->withErrors(['roles' => 'You cannot remove your own Super Administrator role.'])->withInput();
+        if ($error = $this->superAdminRoleError($request->user(), $staff, $data['roles'] ?? [])) {
+            return back()->withErrors(['roles' => $error])->withInput();
         }
 
         DB::transaction(function () use ($staff, $data) {
-            $staff->fill(collect($data)->only(['email', 'phone', 'department', 'job_title'])->all());
+            $staff->fill(collect($data)->only(['staff_number', 'name', 'email', 'phone', 'department', 'job_title'])->all());
             [$old, $new] = $this->audit->diff($staff);
             $staff->save();
             if ($old) {
                 $this->audit->log('staff_updated', 'staff', $staff, 'Updated staff details for '.$staff->name, $old, $new);
             }
 
-            $this->syncAudited($staff, 'roles', 'role_changed', 'Role assignments', fn () => $staff->roles()->pluck('key')->sort()->values()->all(),
-                fn () => $staff->roles()->sync($data['roles'] ?? []));
-
-            $campusIds = array_map('intval', $data['campuses'] ?? []);
-            $primary = in_array((int) ($data['primary_campus'] ?? 0), $campusIds, true) ? (int) $data['primary_campus'] : ($campusIds[0] ?? null);
-            $this->syncAudited($staff, 'campuses', 'campus_assignment_changed', 'Campus assignments',
-                fn () => $staff->campuses()->get()->map(fn ($c) => $c->code.($c->pivot->is_primary ? '*' : ''))->sort()->values()->all(),
-                fn () => $staff->campuses()->sync(collect($campusIds)->mapWithKeys(fn ($id) => [$id => ['is_primary' => $id === $primary]])->all()));
-
-            $this->syncAudited($staff, 'permissions', 'permission_changed', 'Individual permissions', fn () => $staff->directPermissions()->pluck('key')->sort()->values()->all(),
-                fn () => $staff->directPermissions()->sync($data['permissions'] ?? []));
+            $this->syncAccess($staff, $data);
         });
 
-        return redirect()->route('admin.staff.show', $staff)->with('status', 'Access for '.$staff->name.' updated.');
+        return redirect()->route('admin.staff.show', $staff)->with('status', 'Staff record for '.$staff->name.' updated.');
+    }
+
+    /** Quick role change from the Staff Management table. */
+    public function updateRoles(Request $request, User $staff): RedirectResponse
+    {
+        $data = $request->validate([
+            'roles' => ['nullable', 'array'],
+            'roles.*' => ['integer', Rule::exists('roles', 'id')->where('is_active', true)],
+        ]);
+
+        // Retired roles are not offered in the table, so keep any the user still holds.
+        $roleIds = collect($data['roles'] ?? [])->map(fn ($id) => (int) $id)
+            ->merge($staff->roles()->where('roles.is_active', false)->pluck('roles.id'))
+            ->unique()->values()->all();
+
+        if ($error = $this->superAdminRoleError($request->user(), $staff, $roleIds)) {
+            return back()->withErrors(['status' => $error]);
+        }
+
+        $this->syncAudited($staff, 'roles', 'role_changed', 'Role assignments', fn () => $staff->roles()->pluck('key')->sort()->values()->all(),
+            fn () => $staff->roles()->sync($roleIds));
+
+        return back()->with('status', 'Roles for '.$staff->name.' updated.');
     }
 
     public function toggle(Request $request, User $staff): RedirectResponse
@@ -128,6 +156,77 @@ class StaffController extends Controller
         }
 
         return back()->with('status', $staff->name.' '.($staff->is_active ? 'activated.' : 'deactivated and signed out of all sessions.'));
+    }
+
+    /** @return array{roles: Collection<int, Role>, campuses: Collection<int, Campus>, permissions: Collection<string, Collection<int, Permission>>} */
+    private function formOptions(): array
+    {
+        return [
+            'roles' => Role::with('roleCentre')->orderBy('name')->get(),
+            'campuses' => Campus::orderBy('name')->get(),
+            'permissions' => Permission::orderBy('group')->orderBy('key')->get()->groupBy('group'),
+        ];
+    }
+
+    /** @return array<string, array<int, mixed>> */
+    private function rules(?User $staff = null): array
+    {
+        return [
+            'staff_number' => ['nullable', 'string', 'max:50', Rule::unique('users', 'staff_number')->ignore($staff)],
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staff)],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'department' => ['nullable', 'string', 'max:255'],
+            'job_title' => ['nullable', 'string', 'max:255'],
+            'roles' => ['nullable', 'array'],
+            'roles.*' => ['integer', 'exists:roles,id'],
+            'campuses' => ['nullable', 'array'],
+            'campuses.*' => ['integer', 'exists:campuses,id'],
+            'primary_campus' => ['nullable', 'integer'],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['integer', 'exists:permissions,id'],
+        ];
+    }
+
+    /**
+     * The Super Administrator role can only be granted or revoked by a Super
+     * Administrator, and nobody can remove it from themselves.
+     *
+     * @param  array<int, int|string>  $requestedRoleIds
+     */
+    private function superAdminRoleError(User $actor, User $staff, array $requestedRoleIds): ?string
+    {
+        $superAdminId = Role::where('key', 'super-admin')->value('id');
+        $hadIt = $staff->exists && $staff->roles()->whereKey($superAdminId)->exists();
+        $wantsIt = in_array($superAdminId, array_map('intval', $requestedRoleIds), true);
+
+        if ($hadIt === $wantsIt) {
+            return null;
+        }
+        if ($hadIt && $staff->is($actor)) {
+            return 'You cannot remove your own Super Administrator role.';
+        }
+        if (! $actor->roles()->whereKey($superAdminId)->exists()) {
+            return 'Only a Super Administrator can grant or remove the Super Administrator role.';
+        }
+
+        return null;
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function syncAccess(User $staff, array $data): void
+    {
+        $this->syncAudited($staff, 'roles', 'role_changed', 'Role assignments', fn () => $staff->roles()->pluck('key')->sort()->values()->all(),
+            fn () => $staff->roles()->sync($data['roles'] ?? []));
+
+        $campusIds = array_map('intval', $data['campuses'] ?? []);
+        $primary = in_array((int) ($data['primary_campus'] ?? 0), $campusIds, true) ? (int) $data['primary_campus'] : ($campusIds[0] ?? null);
+        $this->syncAudited($staff, 'campuses', 'campus_assignment_changed', 'Campus assignments',
+            fn () => $staff->campuses()->get()->map(fn ($c) => $c->code.($c->pivot->is_primary ? '*' : ''))->sort()->values()->all(),
+            fn () => $staff->campuses()->sync(collect($campusIds)->mapWithKeys(fn ($id) => [$id => ['is_primary' => $id === $primary]])->all()));
+
+        $this->syncAudited($staff, 'permissions', 'permission_changed', 'Individual permissions', fn () => $staff->directPermissions()->pluck('key')->sort()->values()->all(),
+            fn () => $staff->directPermissions()->sync($data['permissions'] ?? []));
     }
 
     private function syncAudited(User $staff, string $what, string $action, string $label, \Closure $snapshot, \Closure $sync): void

@@ -7,7 +7,7 @@
 @section('content')
     <x-page-header :title="$staff->name" :eyebrow="$staff->staff_number ?? 'Staff record'" :subtitle="$staff->job_title.($staff->department ? ' · '.$staff->department : '')">
         <x-slot:actions>
-            <a href="{{ route('admin.staff.edit', $staff) }}" class="ksg-btn-primary">Manage access</a>
+            <a href="{{ route('admin.staff.edit', $staff) }}" class="ksg-btn-primary">Edit staff &amp; access</a>
             @unless ($staff->is(auth()->user()))
                 <form method="POST" action="{{ route('admin.staff.toggle', $staff) }}" data-confirm="{{ $staff->is_active ? 'Deactivate '.$staff->name.'? They will be signed out immediately and cannot sign in.' : 'Reactivate '.$staff->name.'?' }}">
                     @csrf<button class="{{ $staff->is_active ? 'ksg-btn-danger' : 'ksg-btn-secondary' }}">{{ $staff->is_active ? 'Deactivate account' : 'Activate account' }}</button>

@@ -33,6 +33,7 @@ class SettingsController extends Controller
             'records.deadline_time' => $data['deadline_time'],
             'reminders.catering_time' => $data['catering_time'],
             'reminders.escalate_missing' => $request->boolean('escalate_missing'),
+            'pricing.require_for_submission' => $request->boolean('require_prices'),
             'reports.max_delivery_attempts' => (int) $data['max_delivery_attempts'],
         ];
         foreach (OperationalModule::cases() as $module) {

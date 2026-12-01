@@ -15,6 +15,7 @@ use App\Models\RecordAmendment;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Notifier;
+use App\Services\Pricing\PricingCalculator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -32,6 +33,7 @@ class CorrectionService
         private AuditLogger $audit,
         private Notifier $notifier,
         private ReferenceGenerator $references,
+        private PricingCalculator $pricing,
     ) {}
 
     /**
@@ -164,6 +166,8 @@ class CorrectionService
 
             $record->fill($values);
             $record->recalculate();
+            // Corrected quantities are priced with the unit prices frozen at submission.
+            $this->pricing->apply($record);
             $record->forceFill([
                 'status' => RecordStatus::Amended,
                 'updated_by' => $user->id,

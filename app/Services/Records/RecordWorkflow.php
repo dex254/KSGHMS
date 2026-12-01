@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Notifier;
+use App\Services\Pricing\PricingCalculator;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,7 @@ class RecordWorkflow
         private Notifier $notifier,
         private ReferenceGenerator $references,
         private RecordDeadline $deadline,
+        private PricingCalculator $pricing,
     ) {}
 
     /**
@@ -73,9 +75,15 @@ class RecordWorkflow
                 $children($record);
             }
 
+            // Projected amounts follow the campus's approved prices for the
+            // record's date; submitted records keep the prices they were given.
+            $this->pricing->apply($record);
+            $record->save();
+
             // Only drafts (including returned records) are submitted; editing an
             // already-submitted record keeps its original submitter.
             if ($submit && $record->status === RecordStatus::Draft) {
+                $this->guardPriced($record);
                 $this->submit($record, $user);
             } elseif ($record->status === RecordStatus::Draft) {
                 $this->audit->log('draft_saved', $module->value, $record, 'Saved draft');
@@ -93,6 +101,7 @@ class RecordWorkflow
             'status' => RecordStatus::Submitted,
             'submitted_by' => $user->id,
             'submitted_at' => now(),
+            'prices_frozen_at' => $record->prices_frozen_at ?? now(),
             'is_late' => $this->deadline->hasPassed($record->reporting_date),
             'rejected_by' => null,
             'rejected_at' => null,
@@ -216,6 +225,27 @@ class RecordWorkflow
         return collect($record->attributesToArray())
             ->except(['id', 'created_at', 'updated_at'])
             ->all();
+    }
+
+    /**
+     * Submitted records keep the amounts they are submitted with, so when the
+     * institution requires priced records a record no price list applies to
+     * cannot be submitted (it can still be saved as a draft).
+     */
+    private function guardPriced(Model $record): void
+    {
+        if (! $this->pricingRequired() || $record->pricing_snapshot) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'pricing' => 'No active prices apply to '.$record->campus->name.' on this date, so the amounts for this record cannot be calculated. Save it as a draft and submit it once the campus prices have been approved and activated.',
+        ]);
+    }
+
+    public function pricingRequired(): bool
+    {
+        return (bool) Setting::get('pricing.require_for_submission');
     }
 
     private function guardDuplicate(OperationalModule $module, Model $record): void

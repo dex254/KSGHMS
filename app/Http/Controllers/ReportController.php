@@ -6,6 +6,7 @@ use App\Models\Campus;
 use App\Services\AuditLogger;
 use App\Services\Auth\ResolvedRoleCentre;
 use App\Services\Reporting\DashboardService;
+use App\Services\Reporting\FinancialSummary;
 use App\Services\Reporting\PeriodResolver;
 use App\Services\Reporting\ReportBuilder;
 use App\Services\Reporting\ReportExporter;
@@ -37,7 +38,7 @@ class ReportController extends Controller
     public function show(Request $request, ResolvedRoleCentre $resolved, DashboardService $dashboards): View
     {
         [$type, $period, $campuses] = $this->criteria($request, $resolved);
-        $report = $this->builder->build($type, $period, $campuses, $request->user());
+        $report = $this->builder->build($type, $period, $campuses, $request->user(), breakdown: $this->breakdown($request), compareWith: $this->periods->shift($period, -1));
 
         $this->audit->log('report_generated', 'reports', null, 'Generated '.$report['title'].' for '.$period->label,
             context: ['type' => $type, 'from' => $period->from->toDateString(), 'to' => $period->to->toDateString(), 'campuses' => $campuses->pluck('code')->all()]);
@@ -46,6 +47,7 @@ class ReportController extends Controller
             'report' => $report,
             'charts' => isset($report['comparison']) ? $dashboards->charts($report) : $this->moduleCharts($report),
             'query' => $request->query(),
+            'navigation' => $this->navigation($request, $period),
             'canExport' => $resolved->can('reports.export'),
         ]);
     }
@@ -56,7 +58,7 @@ class ReportController extends Controller
         abort_unless(in_array($format, ['xlsx', 'pdf', 'csv'], true), 404);
 
         [$type, $period, $campuses] = $this->criteria($request, $resolved);
-        $report = $this->builder->build($type, $period, $campuses, $request->user());
+        $report = $this->builder->build($type, $period, $campuses, $request->user(), breakdown: $this->breakdown($request), compareWith: $this->periods->shift($period, -1));
 
         $this->audit->log('report_downloaded', 'reports', null, 'Downloaded '.$report['title'].' ('.strtoupper($format).') for '.$period->label,
             context: ['type' => $type, 'format' => $format, 'campuses' => $campuses->pluck('code')->all()]);
@@ -86,6 +88,32 @@ class ReportController extends Controller
         $request->merge(['type' => 'compliance', 'period' => $request->query('period', 'this_week')]);
 
         return $this->show($request, $resolved, $dashboards);
+    }
+
+    /**
+     * Links to the same report for the previous and next period; no next
+     * link once that period would start after today.
+     *
+     * @return array{previous: array{label: string, url: string}, next: array{label: string, url: string}|null}
+     */
+    private function navigation(Request $request, ReportingPeriod $period): array
+    {
+        $keep = collect($request->query())->except(PeriodResolver::QUERY_KEYS)->all();
+        $link = function (ReportingPeriod $target) use ($request, $keep) {
+            return ['label' => $target->label, 'url' => route($request->route()->getName(), $keep + $this->periods->query($target))];
+        };
+        $next = $this->periods->shift($period, 1);
+
+        return [
+            'previous' => $link($this->periods->shift($period, -1)),
+            'next' => $next->from->isAfter(today()) ? null : $link($next),
+        ];
+    }
+
+    /** Financial summary columns requested: day, week, month or quarter (null = by period length). */
+    private function breakdown(Request $request): ?string
+    {
+        return $request->validate(['breakdown' => ['nullable', Rule::in(array_keys(FinancialSummary::UNITS))]])['breakdown'] ?? null;
     }
 
     /** @return array{0: string, 1: ReportingPeriod, 2: Collection<int, Campus>} */
@@ -149,7 +177,7 @@ class ReportController extends Controller
         $charts = [];
         $series = [
             'catering' => ['Participants fed' => 'total_participants', 'Paid KSG staff' => 'paid_staff', 'Unpaid KSG staff' => 'unpaid_staff'],
-            'housekeeping' => ['Rooms occupied' => 'rooms_occupied', 'Rooms slept in' => 'rooms_slept_in', 'Vacant rooms' => 'vacant_rooms'],
+            'housekeeping' => ['Rooms occupied' => 'rooms_occupied', 'Participant rooms' => 'participant_rooms', 'Staff rooms' => 'staff_rooms', 'Vacant rooms' => 'vacant_rooms'],
             'hospitality' => ['Beneficiaries' => 'total_beneficiaries', 'Services' => 'services'],
             'conference' => ['Participants' => 'total_participants', 'Conferences' => 'conferences'],
         ];

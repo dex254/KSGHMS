@@ -49,7 +49,7 @@
             <table class="ksg-table">
                 <thead><tr>
                     <th>Campus</th><th class="text-right">Compliance</th><th class="text-right">Missing</th><th class="text-right">Fed</th>
-                    <th class="text-right">Occupied</th><th class="text-right">Slept in</th><th class="text-right">Occupancy</th>
+                    <th class="text-right">Occupied</th><th class="text-right">Participant rooms</th><th class="text-right">Staff rooms</th><th class="text-right">Occupancy</th>
                     <th class="text-right">Hospitality guests</th><th class="text-right">Conferences</th><th class="text-right">Participants</th>
                 </tr></thead>
                 <tbody>
@@ -61,7 +61,8 @@
                         <td class="text-right tabular-nums">{{ $row['missing'] }}</td>
                         <td class="text-right tabular-nums">{{ number_format($row['participants_fed']) }}</td>
                         <td class="text-right tabular-nums">{{ number_format($row['rooms_occupied']) }}</td>
-                        <td class="text-right tabular-nums">{{ number_format($row['rooms_slept_in']) }}</td>
+                        <td class="text-right tabular-nums">{{ number_format($row['participant_rooms']) }}</td>
+                        <td class="text-right tabular-nums">{{ number_format($row['staff_rooms']) }}</td>
                         <td class="text-right tabular-nums">{{ $row['occupancy_rate'] }}%</td>
                         <td class="text-right tabular-nums">{{ number_format($row['hospitality_guests']) }}</td>
                         <td class="text-right tabular-nums">{{ $row['conferences'] }}</td>

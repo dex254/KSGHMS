@@ -63,6 +63,8 @@ function value(form, name) {
 }
 
 function recalculate(form) {
+    recalculateHostels(form);
+
     // Category breakdowns feed their totals: data-sum-into="field" on each input.
     const groups = {};
     form.querySelectorAll('[data-sum-into]').forEach((input) => {
@@ -97,6 +99,10 @@ function recalculate(form) {
                 case 'percent':
                     result = values[1] > 0 ? Math.round((values[0] / values[1]) * 1000) / 10 : 0;
                     break;
+                case 'nights':
+                    // Accommodation nights: one fewer than the days, at least one.
+                    result = values[0] > 0 ? Math.max(1, values[0] - 1) : 0;
+                    break;
                 case 'days': {
                     const [start, end] = fields.map((f) => form.querySelector(`[name="${f}"]`)?.value);
                     if (start && end) {
@@ -110,6 +116,9 @@ function recalculate(form) {
             output.textContent = output.dataset.calc === 'percent' ? `${result}%` : result.toLocaleString();
         });
     }
+
+    warnOverOccupancy(form);
+    recalculatePricing(form);
 
     // Inline consistency warnings: data-max-of="field" means value ≤ that field/output.
     form.querySelectorAll('[data-max-of]').forEach((input) => {
@@ -130,8 +139,228 @@ function recalculate(form) {
     });
 }
 
+/* ---------- Projected amounts from campus prices ----------
+   <script type="application/json" data-pricing-terms> holds the terms built by
+   App\Services\Pricing\PricingCalculator; this mirrors its evaluate() method. */
+const MONEY = new Intl.NumberFormat('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function fieldValue(form, name) {
+    const checkbox = form.querySelector(`input[type="checkbox"][name="${CSS.escape(name)}"]`);
+    if (checkbox) return checkbox.checked ? '1' : '0';
+    const input = form.querySelector(`[name="${CSS.escape(name)}"]`);
+    if (!input) return '';
+    if (input.tagName === 'OUTPUT') return input.dataset.value ?? '';
+    return input.value;
+}
+
+// A term's conditions must all hold: {field, values, negate} or a numeric range {field, min, max}.
+function conditionsHold(form, when) {
+    if (!when) return true;
+    const conditions = Array.isArray(when) ? when : [when];
+    return conditions.every((c) => {
+        const current = fieldValue(form, c.field);
+        const matches = 'values' in c
+            ? c.values.includes(current)
+            : (Number(current) || 0) >= c.min && (c.max === null || (Number(current) || 0) <= c.max);
+        return matches !== Boolean(c.negate);
+    });
+}
+
+function recalculatePricing(form) {
+    const source = form.querySelector('script[data-pricing-terms]');
+    if (!source) return;
+    const terms = JSON.parse(source.textContent);
+    const filled = (name) => fieldValue(form, name) !== '';
+    const breakdownUsed = terms.some((t) => t.group === 'breakdown' && t.quantity.some(filled));
+    const totals = { cost: 0, revenue: 0 };
+
+    terms.forEach((term, index) => {
+        let applies = !(term.group === 'breakdown' && !breakdownUsed) && !(term.group === 'overall' && breakdownUsed);
+        if (applies) applies = conditionsHold(form, term.when);
+        let quantity = term.quantity.length ? term.quantity.reduce((sum, f) => sum + (Number(fieldValue(form, f)) || 0), 0) : 1;
+        term.multipliers.forEach((m) => (quantity *= Number(fieldValue(form, m)) || 0));
+        if (!applies) quantity = 0;
+        const amount = Math.round(quantity * term.rate * 100) / 100;
+        totals[term.kind] += amount;
+
+        form.querySelector(`[data-pricing-row="${index}"]`)?.classList.toggle('opacity-40', !applies);
+        const qty = form.querySelector(`[data-pricing-qty="${index}"]`);
+        if (qty) qty.textContent = quantity.toLocaleString();
+        const amt = form.querySelector(`[data-pricing-amount="${index}"]`);
+        if (amt) amt.textContent = MONEY.format(amount);
+    });
+
+    Object.entries(totals).forEach(([kind, total]) => {
+        const output = form.querySelector(`[data-pricing-total="${kind}"]`);
+        if (output) output.textContent = MONEY.format(total);
+    });
+}
+
+/* ---------- Housekeeping hostels ----------
+   Each [data-hostel] card holds package lines: a room type and board basis
+   (whose <option> carries the campus participant and staff rates) with the
+   participant and staff rooms. Lines add up into the room totals outputs
+   (participant_rooms, staff_rooms, rooms_occupied) and the accommodation
+   revenue. Only hostels of the selected campus are enabled and submitted. */
+function syncHostelCampus(form) {
+    const select = form.querySelector('select[name="campus_id"]');
+    if (!select) return;
+    form.querySelectorAll('[data-hostel-campus]').forEach((panel) => {
+        const active = panel.dataset.hostelCampus === select.value;
+        panel.disabled = !active;
+        panel.classList.toggle('hidden', !active);
+    });
+}
+
+function recalculateHostels(form) {
+    const revenue = form.querySelector('[data-hostel-revenue]');
+    if (!revenue) return;
+    syncHostelCampus(form);
+
+    const totals = { participant_rooms: 0, staff_rooms: 0, amount: 0 };
+    form.querySelectorAll('[data-hostel]').forEach((hostel) => {
+        const enabled = !hostel.closest('fieldset')?.disabled;
+        let rooms = 0;
+        let amount = 0;
+        hostel.querySelectorAll('[data-hostel-line]').forEach((row) => {
+            const n = (field) => Number(row.querySelector(`[data-line-field="${field}"]`)?.value) || 0;
+            const option = row.querySelector('[data-line-field="package"]')?.selectedOptions[0];
+            const rate = option?.dataset.rate === undefined || option.dataset.rate === '' ? null : Number(option.dataset.rate);
+            const staffRate = option?.dataset.staffRate === undefined || option.dataset.staffRate === '' ? null : Number(option.dataset.staffRate);
+            row.querySelector('[data-line-rate]').textContent = rate === null ? '—' : MONEY.format(rate);
+            row.querySelector('[data-line-staff-rate]').textContent = staffRate === null ? '—' : MONEY.format(staffRate);
+            const lineAmount = Math.round((n('participant_rooms') * (rate ?? 0) + n('staff_rooms') * (staffRate ?? 0)) * 100) / 100;
+            row.querySelector('[data-line-amount]').textContent = MONEY.format(lineAmount);
+            rooms += n('participant_rooms') + n('staff_rooms');
+            amount += lineAmount;
+            if (enabled) {
+                totals.participant_rooms += n('participant_rooms');
+                totals.staff_rooms += n('staff_rooms');
+            }
+        });
+        hostel.querySelector('[data-hostel-rooms]').textContent = rooms.toLocaleString();
+        hostel.querySelector('[data-hostel-amount]').textContent = MONEY.format(amount);
+        if (enabled) totals.amount += amount;
+    });
+
+    const set = (name, number) => {
+        const output = form.querySelector(`output[name="${name}"]`);
+        if (!output) return;
+        output.dataset.value = number;
+        output.textContent = number.toLocaleString();
+    };
+    set('participant_rooms', totals.participant_rooms);
+    set('staff_rooms', totals.staff_rooms);
+    set('rooms_occupied', totals.participant_rooms + totals.staff_rooms);
+    revenue.textContent = MONEY.format(totals.amount);
+}
+
+function warnOverOccupancy(form) {
+    const warning = form.querySelector('[data-occupied-warning]');
+    if (!warning) return;
+    const available = value(form, 'calc_available');
+    const occupied = value(form, 'rooms_occupied');
+    const over = occupied > available;
+    warning.textContent = over ? `Cannot exceed ${available.toLocaleString()} available rooms.` : '';
+    warning.classList.toggle('hidden', !over);
+}
+
+// Room type × board basis options of one room category, with the campus rates.
+function packageOptions(meta, rates, categoryId) {
+    const categoryRates = rates[categoryId] || {};
+    const options = [new Option('Choose room type and board…', '')];
+    Object.entries(meta.boards).forEach(([board, boardLabel]) => {
+        const rate = categoryRates[board];
+        const option = new Option(`${meta.categories[categoryId]} · ${boardLabel} · ${rate === undefined ? 'no rate set' : `KES ${rate.toLocaleString()}`}`, `${categoryId}:${board}`);
+        option.dataset.rate = rate ?? '';
+        option.dataset.staffRate = categoryRates[meta.staff] ?? '';
+        options.push(option);
+    });
+    return options;
+}
+
+function initHostels(form) {
+    const hostelTemplate = form.querySelector('template[data-hostel-template]');
+    const metaSource = form.querySelector('script[data-room-meta]');
+    if (!hostelTemplate || !metaSource) return;
+    const meta = JSON.parse(metaSource.textContent);
+    let newHostels = 0;
+
+    const addHostel = (panel) => {
+        const input = panel.querySelector('[data-new-hostel-name]');
+        const categorySelect = panel.querySelector('[data-new-hostel-category]');
+        const warning = panel.querySelector('[data-add-hostel-warning]');
+        const name = input.value.trim().replace(/\s+/g, ' ');
+        const categoryId = categorySelect.value;
+        const listed = [...panel.querySelectorAll('[data-hostel-title]')].some((t) => t.textContent.trim().toLowerCase() === name.toLowerCase());
+        const problem = !name ? 'Type the hostel name first.'
+            : listed ? `${name} is already listed above.`
+            : !categoryId ? 'Choose the room category of the hostel.' : '';
+        warning.textContent = problem;
+        warning.classList.toggle('hidden', !problem);
+        if (problem) return;
+
+        const key = `new_${Date.now()}_${++newHostels}`;
+        panel.querySelector('[data-hostel-list]').insertAdjacentHTML('beforeend', hostelTemplate.innerHTML.replaceAll('__KEY__', key));
+        const card = panel.querySelector(`[data-hostel="${key}"]`);
+        const rates = JSON.parse(panel.dataset.roomRates || '{}');
+        card.querySelector('[data-hostel-title]').textContent = name;
+        card.querySelector('[data-hostel-name]').value = name;
+        card.querySelector('[data-hostel-category]').value = categoryId;
+        card.querySelector('[data-hostel-categories]').textContent = meta.categories[categoryId];
+        const fill = (select) => select.replaceChildren(...packageOptions(meta, rates, categoryId));
+        card.querySelectorAll('select[data-line-field="package"]').forEach(fill);
+        card.querySelector('template[data-line-template]').content.querySelectorAll('select[data-line-field="package"]').forEach(fill);
+        panel.querySelector('[data-no-hostels]')?.classList.add('hidden');
+        input.value = '';
+        categorySelect.value = '';
+        card.querySelector('select')?.focus();
+        recalculate(form);
+    };
+
+    form.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-add-line], [data-remove-line], [data-add-hostel]');
+        if (!button) return;
+        event.preventDefault();
+
+        if (button.matches('[data-add-hostel]')) {
+            addHostel(button.closest('[data-hostel-campus]'));
+            return;
+        }
+        if (button.matches('[data-add-line]')) {
+            const hostel = button.closest('[data-hostel]');
+            const index = Number(hostel.dataset.nextIndex || 0);
+            hostel.dataset.nextIndex = index + 1;
+            const template = hostel.querySelector('template[data-line-template]');
+            const row = template.content.firstElementChild.cloneNode(true);
+            row.querySelectorAll('[name], [id], [for]').forEach((el) => {
+                ['name', 'id', 'for'].forEach((attr) => el.hasAttribute(attr) && el.setAttribute(attr, el.getAttribute(attr).replaceAll('__INDEX__', index)));
+            });
+            hostel.querySelector('[data-hostel-lines]').append(row);
+            row.querySelector('select')?.focus();
+        } else {
+            const row = button.closest('[data-hostel-line]');
+            if (row.parentElement.querySelectorAll('[data-hostel-line]').length > 1) {
+                row.remove();
+            } else {
+                row.querySelectorAll('input, select').forEach((input) => (input.value = ''));
+            }
+        }
+        recalculate(form);
+    });
+
+    // Enter in the new-hostel name adds the hostel instead of submitting the report.
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.matches('[data-new-hostel-name]')) {
+            event.preventDefault();
+            addHostel(event.target.closest('[data-hostel-campus]'));
+        }
+    });
+}
+
 function initForms() {
     document.querySelectorAll('form[data-calculate]').forEach((form) => {
+        initHostels(form);
         form.addEventListener('input', () => recalculate(form));
         form.addEventListener('change', () => recalculate(form));
         recalculate(form);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\OperationalModule;
 use App\Http\Controllers\Controller;
 use App\Models\Campus;
+use App\Models\OperationalCategory;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -58,8 +59,9 @@ class CampusController extends Controller
         $campus->ensureReportingRequirements();
 
         return view('admin.campuses.form', [
-            'campus' => $campus->load(['reportingRequirements', 'users' => fn ($q) => $q->orderBy('name')]),
+            'campus' => $campus->load(['reportingRequirements', 'hostels.categories', 'users' => fn ($q) => $q->orderBy('name')]),
             'staff' => $this->staff(),
+            'roomCategories' => OperationalCategory::for(OperationalModule::Housekeeping)->pluck('name', 'id'),
         ]);
     }
 
@@ -72,8 +74,10 @@ class CampusController extends Controller
             [$old, $new] = $this->audit->diff($campus);
             $campus->save();
             $changes = $this->saveRequirements($campus, $data['requirements']);
-            if ($old || $changes) {
-                $this->audit->log('campus_updated', 'campuses', $campus, 'Updated campus '.$campus->name, $old, $new, $changes ? ['reporting_requirements' => $changes] : []);
+            $hostels = $this->updateHostels($campus, $data['hostels']);
+            if ($old || $changes || $hostels) {
+                $this->audit->log('campus_updated', 'campuses', $campus, 'Updated campus '.$campus->name, $old, $new,
+                    array_filter(['reporting_requirements' => $changes, 'hostels' => $hostels]));
             }
         });
 
@@ -140,13 +144,59 @@ class CampusController extends Controller
             'requirements' => ['nullable', 'array'],
             'requirements.*.is_required' => ['boolean'],
             'requirements.*.frequency' => ['nullable', Rule::in(['daily', 'weekdays'])],
+            'hostels' => ['nullable', 'array'],
+            'hostels.*' => ['array'],
+            'hostels.*.name' => ['required', 'string', 'max:120', 'distinct:ignore_case'],
+            'hostels.*.categories' => ['required', 'array', 'min:1'],
+            'hostels.*.categories.*' => ['integer', Rule::exists('operational_categories', 'id')->where('module', OperationalModule::Housekeeping->value)],
+        ], [
+            'hostels.*.name.distinct' => 'Each hostel at this campus needs a different name.',
+            'hostels.*.name.required' => 'A hostel name cannot be blank.',
+            'hostels.*.categories.required' => 'Choose at least one room category for each hostel.',
         ]);
         $data['code'] = mb_strtoupper($data['code']);
 
         return [
-            'campus' => collect($data)->except('requirements')->all(),
+            'campus' => collect($data)->except(['requirements', 'hostels'])->all(),
             'requirements' => $data['requirements'] ?? [],
+            'hostels' => $data['hostels'] ?? [],
         ];
+    }
+
+    /**
+     * Rename the campus's hostels and set their room categories, which decide
+     * the rates their rooms are charged at. Housekeepers name a hostel when
+     * they first report on it; administrators correct it here.
+     *
+     * @param  array<int|string, array{name?: string, categories?: array<int, int|string>}>  $input  hostel id => changes
+     * @return array<int, array<string, mixed>> changed hostels
+     */
+    private function updateHostels(Campus $campus, array $input): array
+    {
+        $changed = [];
+        foreach ($campus->hostels()->with('categories')->get() as $hostel) {
+            if (! isset($input[$hostel->id])) {
+                continue;
+            }
+            $name = trim(preg_replace('/\s+/', ' ', (string) ($input[$hostel->id]['name'] ?? $hostel->name)));
+            $before = $hostel->categories->pluck('name')->all();
+            $categories = array_map('intval', $input[$hostel->id]['categories'] ?? $hostel->categories->pluck('id')->all());
+            $sync = $hostel->categories()->sync($categories);
+
+            if ($name !== $hostel->name || array_filter($sync)) {
+                $change = ['hostel' => $hostel->name];
+                if ($name !== $hostel->name) {
+                    $change['renamed_to'] = $name;
+                    $hostel->update(['name' => $name]);
+                }
+                if (array_filter($sync)) {
+                    $change['categories'] = ['from' => $before, 'to' => $hostel->categories()->pluck('name')->all()];
+                }
+                $changed[] = $change;
+            }
+        }
+
+        return $changed;
     }
 
     /** @return array<string, mixed> changes */

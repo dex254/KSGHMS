@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
+    <link rel="apple-touch-icon" href="{{ asset(config('ksg.logo')) }}">
     <title>@yield('title', 'Sign in') · {{ config('ksg.institution') }}</title>
 
     @fonts
@@ -58,7 +60,7 @@
     <footer class="border-t border-neutral-100">
         <div class="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-6 text-xs text-neutral-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
             <p>&copy; {{ now()->year }} {{ config('ksg.institution') }}. All rights reserved.</p>
-            <p>Authorised use only &middot; Activity is monitored and logged.</p>
+            <p>Authorised use only &middot; Activity is monitored and logged.Powered By Denis </p>
         </div>
     </footer>
 </div>

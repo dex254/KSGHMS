@@ -1,5 +1,9 @@
 {{-- One operational module section of a report. --}}
-@php $s = $report[$key]; @endphp
+@php
+    $s = $report[$key];
+    $money = $s['money'] ?? [];
+    $fmt = fn ($metric, $value) => number_format((float) ($value ?? 0), in_array($metric, $money, true) ? 2 : ($metric === 'occupancy_rate' ? 1 : 0)).($metric === 'occupancy_rate' ? '%' : '');
+@endphp
 <section class="ksg-card" aria-labelledby="sec-{{ $key }}">
     <div class="flex flex-wrap items-baseline justify-between gap-2 px-5 py-4">
         <h2 id="sec-{{ $key }}" class="text-lg font-semibold">{{ $s['label'] }}</h2>
@@ -9,13 +13,18 @@
         @foreach ($s['metrics'] as $metric => $label)
             <div class="rounded-xl bg-ksg-cream px-4 py-3">
                 <p class="text-xs text-neutral-500">{{ $label }}</p>
-                <p class="mt-1 text-lg font-bold tabular-nums">{{ is_numeric($s['totals'][$metric] ?? null) ? number_format($s['totals'][$metric], $metric === 'occupancy_rate' || $metric === 'additional_costs' ? 1 : 0) : '—' }}{{ $metric === 'occupancy_rate' ? '%' : '' }}</p>
+                <p class="mt-1 text-lg font-bold tabular-nums">{{ is_numeric($s['totals'][$metric] ?? null) ? $fmt($metric, $s['totals'][$metric]) : '—' }}</p>
             </div>
         @endforeach
         @foreach ($s['averages'] as $label => $value)
             <div class="rounded-xl bg-ksg-lime-50 px-4 py-3"><p class="text-xs text-neutral-500">Average {{ str_replace('_', ' ', $label) }}</p><p class="mt-1 text-lg font-bold tabular-nums">{{ $value }}</p></div>
         @endforeach
     </div>
+    @if (($s['unpriced'] ?? 0) > 0 && $money)
+        <p class="mx-5 mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="status">
+            {{ $s['unpriced'] }} of {{ $s['count'] }} record(s) had no active campus prices, so they are not included in the KES amounts.
+        </p>
+    @endif
     @isset($charts[$key])
         <div class="px-5 pb-4"><x-chart :id="'rc-'.$key" :config="$charts[$key]" :title="'Trend by '.$report['period']->granularity()" height="h-60" class="shadow-none" /></div>
     @endisset
@@ -28,7 +37,7 @@
                 <tbody>
                 @foreach ($s['by_campus'] as $row)
                     <tr><td class="whitespace-nowrap">{{ $row['campus'] }}</td><td class="text-right tabular-nums">{{ $row['reports'] }}</td>
-                        @foreach ($s['metrics'] as $metric => $label)<td class="text-right tabular-nums">{{ number_format($row[$metric] ?? 0, $metric === 'occupancy_rate' ? 1 : 0) }}{{ $metric === 'occupancy_rate' ? '%' : '' }}</td>@endforeach
+                        @foreach ($s['metrics'] as $metric => $label)<td class="text-right tabular-nums">{{ $fmt($metric, $row[$metric] ?? 0) }}</td>@endforeach
                     </tr>
                 @endforeach
                 </tbody>
@@ -43,7 +52,7 @@
             <tbody>
             @foreach ($s['by_bucket'] as $row)
                 <tr><td class="whitespace-nowrap">{{ $row['label'] }}</td>
-                    @foreach ($s['metrics'] as $metric => $label)<td class="text-right tabular-nums">{{ number_format($row[$metric] ?? 0, $metric === 'occupancy_rate' ? 1 : 0) }}{{ $metric === 'occupancy_rate' ? '%' : '' }}</td>@endforeach
+                    @foreach ($s['metrics'] as $metric => $label)<td class="text-right tabular-nums">{{ $fmt($metric, $row[$metric] ?? 0) }}</td>@endforeach
                 </tr>
             @endforeach
             </tbody>
@@ -60,7 +69,7 @@
                     <tr>
                         @foreach ($s['columns'] as $col => $label)
                             <td class="whitespace-nowrap {{ is_numeric($row[$col] ?? null) ? 'text-right tabular-nums' : '' }}">
-                                @if ($col === 'reference')<a class="ksg-link" href="{{ $row['url'] }}">{{ $row[$col] }}</a>@else{{ $row[$col] ?? '—' }}@endif
+                                @if ($col === 'reference')<a class="ksg-link" href="{{ $row['url'] }}">{{ $row[$col] }}</a>@elseif (in_array($col, $money, true) && $row[$col] !== null){{ number_format($row[$col], 2) }}@else{{ $row[$col] ?? '—' }}@endif
                             </td>
                         @endforeach
                     </tr>

@@ -59,9 +59,9 @@ class AccessControlSeeder extends Seeder
     {
         $all = array_keys(config('ksg.modules'));
         $management = ['dashboard', 'campus-overview', 'catering', 'housekeeping', 'hospitality', 'conferences', 'submissions',
-            'reports', 'comparison', 'compliance', 'corrections', 'scheduler', 'notifications'];
+            'reports', 'comparison', 'compliance', 'corrections', 'scheduler', 'pricing', 'notifications'];
         $managementPermissions = ['dashboard.management', 'campuses.view-all', 'submissions.view', 'records.review', 'records.approve',
-            'corrections.approve', 'reports.view', 'reports.consolidated', 'reports.export', 'scheduler.view'];
+            'corrections.approve', 'reports.view', 'reports.consolidated', 'reports.export', 'scheduler.view', 'pricing.view'];
 
         $centres = [
             'super-administrator' => [
@@ -76,7 +76,7 @@ class AccessControlSeeder extends Seeder
                 'description' => 'Institutional management oversight across all campuses.',
                 'priority' => 20,
                 'modules' => $management,
-                'roles' => ['head-of-housekeeping' => ['Head of Housekeeping', [...$managementPermissions, 'scheduler.manage']]],
+                'roles' => ['head-of-housekeeping' => ['Head of Housekeeping', [...$managementPermissions, 'scheduler.manage', 'pricing.manage', 'pricing.approve']]],
             ],
             'deputy-director-housekeeping' => [
                 'name' => 'Deputy Director of Housekeeping',
@@ -135,7 +135,9 @@ class AccessControlSeeder extends Seeder
     {
         $categories = [
             OperationalModule::Catering->value => ['Programme participants', 'Visiting guests', 'Contractors and service providers', 'Other participants'],
-            OperationalModule::Housekeeping->value => ['Single rooms', 'Double rooms', 'Twin rooms', 'Executive rooms'],
+            // Room types of the KSG consolidated charge sheet; campuses price the ones they have.
+            OperationalModule::Housekeeping->value => ['Standard rooms', 'Deluxe rooms', 'Executive rooms', 'Ultra-Modern superior rooms',
+                'Ultra-Modern elegant rooms', 'Ultra-Modern executive rooms', 'Ultra-Modern suites', 'Guest house rooms', 'Cottages'],
             OperationalModule::Hospitality->value => ['VIP reception', 'Event hosting', 'Guest services', 'Refreshment service', 'Other hospitality service'],
             OperationalModule::Conference->value => ['Training programme', 'Workshop', 'Seminar', 'Conference', 'Meeting', 'Retreat'],
         ];

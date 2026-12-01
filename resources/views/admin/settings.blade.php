@@ -21,6 +21,9 @@
                 @endforeach
             </div>
         </x-form-section>
+        <x-form-section title="Pricing" description="Amounts are calculated from the campus prices and fixed when a record is submitted.">
+            <label class="flex items-center gap-2 text-sm"><input type="hidden" name="require_prices" value="0"><input type="checkbox" name="require_prices" value="1" @checked($settings['pricing.require_for_submission']) class="rounded border-neutral-300 text-ksg-green">Require approved campus prices before a record can be submitted</label>
+        </x-form-section>
         <x-form-section title="Reminders and distribution">
             <div class="grid gap-5 sm:grid-cols-3">
                 <x-field type="time" name="catering_time" label="Daily catering reminder time" required :value="$settings['reminders.catering_time']" help="Sent only to campuses that have not yet submitted." />

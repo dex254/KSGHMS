@@ -7,6 +7,7 @@ use App\Enums\RecordStatus;
 use App\Models\AuditLog;
 use App\Models\Campus;
 use App\Models\CorrectionRequest;
+use App\Models\PricingConfiguration;
 use App\Models\RecordAmendment;
 use App\Models\User;
 use App\Services\Records\RecordDeadline;
@@ -37,6 +38,10 @@ trait IsOperationalRecord
             'locked_at' => 'datetime',
             'amended_at' => 'datetime',
             'is_late' => 'boolean',
+            'pricing_snapshot' => 'array',
+            'projected_cost' => 'decimal:2',
+            'projected_revenue' => 'decimal:2',
+            'prices_frozen_at' => 'datetime',
         ]);
     }
 
@@ -101,6 +106,12 @@ trait IsOperationalRecord
     public function responsibleStaff(): BelongsTo
     {
         return $this->belongsTo(User::class, 'responsible_staff_id');
+    }
+
+    /** The campus price list the record's projected amounts were calculated with. */
+    public function pricingConfiguration(): BelongsTo
+    {
+        return $this->belongsTo(PricingConfiguration::class);
     }
 
     public function corrections(): MorphMany

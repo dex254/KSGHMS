@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ConferencePackage;
 use App\Enums\ConferenceStatus;
 use App\Models\Concerns\IsOperationalRecord;
 use App\Services\Records\Calculations;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 #[Fillable([
-    'campus_id', 'reporting_date', 'name', 'organiser', 'organising_department', 'category_id',
+    'campus_id', 'reporting_date', 'name', 'organiser', 'organising_department', 'category_id', 'conference_package',
     'description', 'start_date', 'end_date', 'start_time', 'end_time', 'venue', 'room',
     'ksg_participants', 'external_participants', 'accommodation_required', 'rooms_required',
     'rooms_allocated', 'facilities_required', 'additional_requirements', 'catering_required',
@@ -34,6 +35,7 @@ class ConferenceRecord extends Model
             'accommodation_required' => 'boolean',
             'catering_required' => 'boolean',
             'conference_status' => ConferenceStatus::class,
+            'conference_package' => ConferencePackage::class,
         ];
     }
 

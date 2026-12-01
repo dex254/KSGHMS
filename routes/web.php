@@ -16,6 +16,7 @@ use App\Http\Controllers\Operations\CateringController;
 use App\Http\Controllers\Operations\ConferenceController;
 use App\Http\Controllers\Operations\HospitalityController;
 use App\Http\Controllers\Operations\HousekeepingController;
+use App\Http\Controllers\PricingController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReportScheduleController;
@@ -107,6 +108,25 @@ Route::middleware(['auth', EnsureAuthorisedStaff::class])->group(function () {
         Route::get('/compliance', [ReportController::class, 'compliance'])->middleware($permission('reports.consolidated'))->name('compliance');
     });
 
+    // Pricing Settings: campus price lists (authorised further by PricingConfigurationPolicy)
+    Route::middleware($permission('pricing.view', 'pricing.manage', 'pricing.approve'))->prefix('pricing')->name('pricing.')->group(function () {
+        Route::get('/', [PricingController::class, 'index'])->name('index');
+        Route::get('/history', [PricingController::class, 'history'])->name('history');
+        Route::get('/charge-sheet', [PricingController::class, 'chargeSheet'])->name('charge-sheet');
+        Route::get('/rates', [PricingController::class, 'rates'])->name('rates');
+        Route::get('/campuses/{campus}', [PricingController::class, 'campus'])->name('campus');
+        Route::get('/create', [PricingController::class, 'create'])->name('create');
+        Route::post('/', [PricingController::class, 'store'])->name('store');
+        Route::get('/{pricing}', [PricingController::class, 'show'])->whereNumber('pricing')->name('show');
+        Route::get('/{pricing}/edit', [PricingController::class, 'edit'])->whereNumber('pricing')->name('edit');
+        Route::put('/{pricing}', [PricingController::class, 'update'])->whereNumber('pricing')->name('update');
+        Route::delete('/{pricing}', [PricingController::class, 'destroy'])->whereNumber('pricing')->name('destroy');
+        Route::post('/{pricing}/submit', [PricingController::class, 'submit'])->whereNumber('pricing')->name('submit');
+        Route::post('/{pricing}/approve', [PricingController::class, 'approve'])->whereNumber('pricing')->name('approve');
+        Route::post('/{pricing}/reject', [PricingController::class, 'reject'])->whereNumber('pricing')->name('reject');
+        Route::post('/{pricing}/activate', [PricingController::class, 'activate'])->whereNumber('pricing')->name('activate');
+    });
+
     // Report scheduler (batch pages and downloads are also open to recipients)
     Route::get('/scheduler/batches/{batch}', [ReportScheduleController::class, 'batch'])->name('scheduler.batch');
     Route::get('/scheduler/reports/{report}/download', [ReportScheduleController::class, 'download'])->name('scheduler.download');
@@ -136,9 +156,12 @@ Route::middleware(['auth', EnsureAuthorisedStaff::class])->group(function () {
 
         Route::middleware($permission('staff.manage'))->group(function () {
             Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
+            Route::get('/staff/create', [StaffController::class, 'create'])->name('staff.create');
+            Route::post('/staff', [StaffController::class, 'store'])->name('staff.store');
             Route::get('/staff/{staff}', [StaffController::class, 'show'])->name('staff.show');
             Route::get('/staff/{staff}/edit', [StaffController::class, 'edit'])->name('staff.edit');
             Route::put('/staff/{staff}', [StaffController::class, 'update'])->name('staff.update');
+            Route::patch('/staff/{staff}/roles', [StaffController::class, 'updateRoles'])->name('staff.roles.update');
             Route::post('/staff/{staff}/toggle', [StaffController::class, 'toggle'])->name('staff.toggle');
         });
 
